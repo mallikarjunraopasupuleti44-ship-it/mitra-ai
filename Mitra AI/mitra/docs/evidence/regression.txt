@@ -1,0 +1,189 @@
+voice/Voice.swift:125:14: warning: 'installTap(onBus:bufferSize:format:block:)' was deprecated in macOS 27.0 [#DeprecatedDeclaration]
+123 |               let converter = AVAudioConverter(from:fmt,to:dest) else {mute(); state = "Microphone unavailable"; return}
+124 |         let gate = Gate()
+125 |         node.installTap(onBus:0,bufferSize:2048,format:fmt) { input,_ in
+    |              `- warning: 'installTap(onBus:bufferSize:format:block:)' was deprecated in macOS 27.0 [#DeprecatedDeclaration]
+126 |             let capacity = AVAudioFrameCount(Double(input.frameLength)*16000/fmt.sampleRate)+64
+127 |             guard let out = AVAudioPCMBuffer(pcmFormat:dest,frameCapacity:capacity) else {return}
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+PASS SQLite edit
+PASS reject common credentials
+PASS route Mitra, Safari open chey.
+PASS route Mitra, open VS Code.
+PASS route Mitra, Downloads folder show chey.
+PASS route Mitra, what is visible on my screen?
+PASS route Mitra, remind me to study at 8 PM.
+PASS route Mitra, ee code lo error enti?
+PASS route Stop, Mitra.
+PASS route Delete an important folder
+PASS route Run it.
+PASS route Na project open chesi run chey.
+PASS route Don't open Safari
+PASS next 8 PM
+PASS silent gate bounds
+PASS speech endpoint
+PASS move verified
+PASS undo verified
+PASS reject symlink
+PASS Python syntax check Exit 0 • /Library/Developer/CommandLineTools/usr/bin/python3 -I -S -B -c import ast,sys; ast.parse(open(sys.argv[1]).read()) ~/Desktop/Mitra AI/mitra/build/suite-data/sample.py
+
+PASS actual syntax failure Exit 1 • /Library/Developer/CommandLineTools/usr/bin/python3 -I -S -B -c import ast,sys; ast.parse(open(sys.argv[1]).read()) ~/Desktop/Mitra AI/mitra/build/suite-data/sample.py
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/ast.py", line 50, in parse
+    return compile(source, filename, mode, flags,
+  File "<unknown>", line 1
+    if :
+       ^
+SyntaxError: invalid syntax
+
+PASS verified revision
+PASS stale revision rejected
+PASS restored contents
+PASS review presented
+PASS workflow ended
+PASS decline prevents project launch
+PASS review presented
+PASS follow-up selected project context
+PASS workflow ended
+PASS approved check returns actual result
+PASS review presented
+PASS cancelled screen request before capture
+PASS workflow ended
+PASS missing code clarification
+PASS workflow ended
+PASS deletion refused
+CHECK Exit 0 • /opt/homebrew/bin/node --check ~/Desktop/Mitra AI/mitra/build/suite-data/fixture.js
+
+CHECK Exit 0 • /Library/Developer/CommandLineTools/usr/bin/swift-frontend -parse ~/Desktop/Mitra AI/mitra/build/suite-data/fixture.swift
+
+CHECK Exit 0 • /opt/homebrew/bin/npm --offline --ignore-scripts test
+
+> test
+> node fixture.js
+
+42
+
+PASS Vision OCR on rendered fixture: SyntaxError at line 42
+PASS memory across processes
+Version 27.3.1 (Build 26C91) • Apple Silicon • Apple M4
+16 GiB RAM • 4.4 GiB free + reclaimable estimate • 210 GiB disk free
+Qwen2.5 Coder 1.5B 4.26 seconds Mitra, naaku Java loops explain chey. Java loops are structures that allow you to repeat a block of code multiple times. They are used to perform repetitive tasks, such as iterating over a collection or performing a calculation a certain number of times. Here's a simple example of a for loop in Java:
+
+```java
+for (int i = 0; i < 5; i++) {
+    System.out.println("Hello, World!");
+}
+```
+
+When you run this code, it will print "Hello, World!" to the console five times. The loop starts with `int i = 0`, which initializes the loop counter. The condition `i < 5` checks if the loop counter is less than 5. If the condition is true, the loop body is executed. After the loop body is executed, the loop counter is incremented by 1 using `i++`. This process repeats until the condition becomes false, at which point the loop terminates.
+
+To predict the output of this code, I would say: "The loop will print 'Hello, World!' five times."
+Proposed ["Unsupported action"]
+Qwen3 4B 5.38 seconds Mitra, naaku Java loops explain chey.  
+Loop ante oka pani malli malli cheyadam. Condition nijam ayinantha varaku = while the condition holds. Enni saarlu = how many times.  
+```java
+int i = 0;  
+while (i < 3) {  
+    System.out.println(i);  
+    i++;  
+}
+```
+Predict the output.
+PASS loop structure present
+PASS complete Java code fence with print call
+Proposed ["Open Safari", "Open project"]
+Controller: 221
+PASS local controller answer
+PASS cancel generation
+Hey Mitra => Hey Mitra. en 0.906323 0.309 s
+PASS wake phrase
+Mitra => Mitra. Mitra. en 0.9527411 0.184 s
+PASS wake phrase
+Stop Mitra => Stop Mitra. en 0.96948177 0.179 s
+PASS stop phrase
+Good morning => Good morning. en 0.8833933 0.173 s
+PASS negative control
+Mixed => Mitra, React and TypeScript error in T en 0.71660894 0.756 s
+PASS mixed phrase or review
+Rishi • Hey Mitra. • 
+en 0.404  He-mitra.
+Rishi • Hey Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.906  Hey Mitra.
+Rishi • Mitra. • 
+en 0.691  Mitra Mitra
+Rishi • Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.953  Mitra. Mitra.
+Rishi • Stop, Mitra. • 
+en 0.546  Stop, Mitra.
+Rishi • Stop, Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.969  Stop Mitra.
+Samantha • Hey Mitra. • 
+en 0.508  Hey, Mitra.
+Samantha • Hey Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.973  Hey Mitra.
+Rishi • Good morning. • 
+en 0.719  Good morning.
+Rishi • Good morning. • Hey Mitra. Mitra. Stop Mitra.
+en 0.883  Good morning.
+Rishi • Open Safari. • 
+en 0.909  Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open
+Rishi • Open Safari. • Hey Mitra. Mitra. Stop Mitra.
+en 0.927  Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open
+Rishi • Mitra, open VS Code. • 
+en 0.627  Mitra, open versus code.
+Rishi • Mitra, open VS Code. • Hey Mitra. Mitra. Stop Mitra.
+en 0.578  Open vs. Code.
+en 0.757  Mithra, Open VS Code
+
+real	0m0.739s
+user	0m0.121s
+sys	0m0.135s
+en 0.757  Mithra, Open VS Code
+
+real	0m0.543s
+user	0m0.131s
+sys	0m0.143s
+Rishi • Mitra, naaku Java loops explain chey. • 
+en 0.576  Mitra, Naku Java Loops explain G.
+Rishi • Mitra, naaku Java loops explain chey. • Hey Mitra. Mitra. Stop Mitra.
+en 0.684  Mitra. Naku Java Loops explain G.
+en 0.567  Mitra, Naku Java Loops explain chi
+
+real	0m0.770s
+user	0m0.128s
+sys	0m0.137s
+en 0.567  Mitra, Naku Java Loops explain chi
+
+real	0m0.530s
+user	0m0.122s
+sys	0m0.131s
+Rishi • Mitra, Safari open chey. • 
+en 0.642  Mitra Safari Open G.
+Rishi • Mitra, Safari open chey. • Hey Mitra. Mitra. Stop Mitra.
+en 0.619  Safari OpenG.
+ms 0.667  Mitra Safari OpenG
+
+real	0m0.738s
+user	0m0.132s
+sys	0m0.141s
+en 0.618  Mitra Safari OpenG
+
+real	0m0.495s
+user	0m0.112s
+sys	0m0.127s
+Rishi • Mitra, React and TypeScript error enti? • 
+en 0.578  Mitra, react and TypeScript error in T.
+Rishi • Mitra, React and TypeScript error enti? • Hey Mitra. Mitra. Stop Mitra.
+en 0.661  Mitra. Re-act and TypeScript error in T.
+en 0.717  Mitra, React and TypeScript error in T
+
+real	0m0.746s
+user	0m0.122s
+sys	0m0.127s
+en 0.717  Mitra, React and TypeScript error in T
+
+real	0m0.543s
+user	0m0.128s
+sys	0m0.133s

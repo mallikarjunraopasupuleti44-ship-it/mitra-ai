@@ -1,0 +1,63 @@
+GPU: Apple M4 Metal: true RAM MB: 20 Battery: 100% · Battery
+PASS V4 real process memory telemetry > 0 MB
+PASS V6 two short phonetic decodes agree
+PASS V6 phonetic variation cannot authorize an app command
+PASS V6 reject uncorroborated near match
+PASS V6 long playback captions preserve response text
+PASS V6 pointer parallax changes 3D position
+PASS V6 Reduce Motion removes parallax
+PASS V6 sapphire triangles form a convex volume bounded by 48 optical planes
+PASS V6 indexed mesh has valid unit normals
+PASS V6 indexed mesh has valid unit normals
+PASS V6 indexed mesh has valid unit normals
+PASS V6 indexed mesh has valid unit normals
+PASS V6 emissive track recessed beneath machined faces
+PASS V4 geodesic inner nucleus + wireframe struts built
+PASS V4 precision titanium orbital rings & couplers built
+PASS V4 genuine 3D Z depth & guided + radial particle seeds
+PASS V4 camera orbit drag & zoom update 3D camera
+PASS V4 camera zoom safely clamped at min distance
+PASS V4 Core Detail preset zooms camera closer smoothly
+PASS V4 Front View preset aligns camera front-on
+PASS V4 double-click camera reset restores orbit view
+PASS V4 microphone RMS drives reactive 360° visualization
+PASS V4 speech playback drives reactive 360° visualization
+PASS V4 Auto graphics adapts to Eco on low battery/power
+PASS V4 throttles rendering when hidden/minimized
+PASS V4 uses Cinematic 60 FPS on AC power (systemReduceMotion=false)
+PASS V4 Reduce Motion caps animation frame rate
+PASS Metal pipeline initialization on supported hardware
+PASS V4 Metal shader library compiled (ACES + 5 reactor layers)
+PASS V4 MSAA configured (4x)
+PASS V6 GPU highlight extraction, blur and composite increase measured core brightness
+Visual voice phase Disabled
+Visual voice phase Wake listening
+Visual voice phase Finalizing speech
+Visual voice phase Wake detected
+Visual voice phase Processing
+Visual voice phase Disabled
+Visual voice phase Processing
+Visual voice phase Executing
+Visual voice phase Disabled
+Visual voice phase Speaking
+Visual voice phase Disabled
+Visual voice phase Listening for follow-up
+Visual voice phase Finalizing speech
+Visual voice phase Processing
+Visual voice phase Disabled
+Visual voice phase Processing
+Visual voice phase Executing
+Visual voice phase Disabled
+Visual voice phase Speaking
+Visual voice phase Disabled
+Visual voice phase Listening for follow-up
+Concurrent offscreen frames 1928 metered playback frames 1572 elapsed 32.782841958999995 seconds issue 
+Offscreen p95 ms 4.356625002401415
+PASS V6 wake, two automatic dispatches, replies and follow-up while rendering
+PASS V6 metered playback reached the Metal envelope
+PERF Metal 1280x800 4xMSAA: 2.47 ms/frame avg (406 max theoretical FPS), RSS: 113 MB, CPU: 34.3%
+PASS V4 Metal 3D offscreen render produced real non-empty pixels (energy=3995476)
+PASS V4 Metal M4 frame time well within 60 FPS budget (2.47 ms)
+PASS V4 state mapping & multi-layer reactor render verified
+PASS V4 wake repetition collapsed cleanly
+PASS V4 phrase loop collapsed cleanly

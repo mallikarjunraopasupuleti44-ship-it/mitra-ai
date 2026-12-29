@@ -1,0 +1,2 @@
+time,state,target,frames,fps,mean_ms,p95_ms,late,gpu_ms,encode_ms,cpu_pct,rss_mb,thermal,process_watts,input_frames,output_frames
+65318.468,IDLE,60,59,59.00,16.949,16.667,1,4.828,0.523,37.4,111.6,Nominal,1.2730,0,0

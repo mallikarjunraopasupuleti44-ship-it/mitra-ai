@@ -1,0 +1,22 @@
+Calculator com.apple.calculator
+Calendar com.apple.iCal
+Cursor com.todesktop.230313mzl4w4u92
+Finder com.apple.finder
+Google Chrome com.google.Chrome
+Music com.apple.Music
+Notes com.apple.Notes
+PyCharm com.jetbrains.pycharm
+Safari com.apple.Safari
+System Settings com.apple.systempreferences
+Terminal com.apple.Terminal
+I couldn’t find VS Code installed on this Mac. Check the application name.
+WhatsApp net.whatsapp.WhatsApp
+I couldn’t find Xcode installed on this Mac. Check the application name.
+PASS resolved installed app outside known list
+PASS missing app rejected
+Opened WhatsApp · PID 4219
+PASS frontmost WhatsApp
+Opened Safari · PID 4168
+PASS frontmost Safari
+Opened WhatsApp · PID 4219
+PASS frontmost WhatsApp

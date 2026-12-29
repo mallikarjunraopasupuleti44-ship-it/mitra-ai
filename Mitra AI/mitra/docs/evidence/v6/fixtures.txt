@@ -1,0 +1,37 @@
+Default audio input EarPods Microphone
+PASS 0 wake(suite.Transcript(text: "Hey Mitra.", score: 0.8875808, language: "en", prefixScore: 0.85599834)) 
+PASS 1 wake(suite.Transcript(text: "Mitra.", score: 0.95785326, language: "en", prefixScore: 0.99688697)) 
+PASS 2 command(suite.Transcript(text: "Open WhatsApp.", score: 0.96438116, language: "en", prefixScore: 0.0)) 
+PASS 3 command(suite.Transcript(text: "Safari open chey.", score: 0.89878243, language: "en", prefixScore: 0.0)) 
+PASS 4 command(suite.Transcript(text: "Hey Mitra. WhatsApp open chey.", score: 0.8636778, language: "en", prefixScore: 0.9770244)) 
+PASS 5 command(suite.Transcript(text: "Mitra, Safari open chey.", score: 0.9007115, language: "en", prefixScore: 0.98855543)) 
+PASS 6 command(suite.Transcript(text: "Mitra, VS Code open chey.", score: 0.84622926, language: "en", prefixScore: 0.99211836)) 
+PASS 7 command(suite.Transcript(text: "Mitra, Downloads folder open chey.", score: 0.8847238, language: "en", prefixScore: 0.9931655)) 
+PASS 8 command(suite.Transcript(text: "Mitra, Naku java explain chey.", score: 0.74014986, language: "en", prefixScore: 0.9884081)) review
+PASS 9 command(suite.Transcript(text: "Mitra, Em chesthunnav.", score: 0.85701656, language: "en", prefixScore: 0.9839115)) 
+PASS 10 ignored(suite.Transcript(text: "Good morning.", score: 0.86833626, language: "en", prefixScore: 0.0)) 
+PASS 11 ignored(suite.Transcript(text: "Open VARTS app.", score: 0.6490663, language: "en", prefixScore: 0.0)) review
+PASS 12 ignored(suite.Transcript(text: "Safari open chey.", score: 0.89878243, language: "en", prefixScore: 0.0)) 
+PASS 13 ignored(suite.Transcript(text: "Can we meet tomorrow?", score: 0.9796467, language: "en", prefixScore: 0.0)) 
+PASS 14 ignored(suite.Transcript(text: "Chepu. M. Kavali.", score: 0.6200291, language: "en", prefixScore: 0.0)) review
+PASS 15 command(suite.Transcript(text: "Open Calendar.", score: 0.87112135, language: "en", prefixScore: 0.0)) 
+PASS all 16 audio fixtures
+PASS Safari and YouTube compound command
+PASS mixed language volume
+PASS wake variation HEY, MITRA!
+PASS wake variation Mithra.
+PASS wake variation మిత్రా
+PASS wake variation Hey, Meethra
+PASS short noise rejected
+PASS internal pauses preserved
+PASS one extended endpoint
+PASS 20 second bound
+Turns 40 dispatched 20 phase followUp 
+PASS 20 consecutive audio commands with duplicate final callbacks suppressed
+PASS Java then Continue via speech
+PASS voice never changes draft
+PASS verified contact retained for follow-up
+Confirmation No. en • 60% confidence mock calls 0
+PASS spoken confirmation fixture 19 bound to prepared draft in test double
+Confirmation Yes. en • 80% confidence mock calls 1
+PASS spoken confirmation fixture 18 bound to prepared draft in test double

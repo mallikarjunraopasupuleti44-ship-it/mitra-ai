@@ -1,0 +1,16 @@
+# macOS zip metadata
+__MACOSX/
+
+# Large local build outputs and model weights (exceed GitHub 100 MB limit)
+Mitra AI/mitra/build/
+Mitra AI/mitra/models/*
+
+# Python & local runtime state
+**/__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.log
+.DS_Store
+Thumbs.db

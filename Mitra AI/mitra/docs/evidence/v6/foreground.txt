@@ -1,0 +1,65 @@
+Unlocked
+Default audio input EarPods Microphone
+PASS 0 wake(suite.Transcript(text: "Hey Mitra.", score: 0.8875808, language: "en", prefixScore: 0.85599834)) 
+PASS 1 wake(suite.Transcript(text: "Mitra.", score: 0.95785326, language: "en", prefixScore: 0.99688697)) 
+Controller Opened WhatsApp · PID 29556
+PASS foreground WhatsApp from audio 2
+PASS 2 command(suite.Transcript(text: "Open WhatsApp.", score: 0.96438116, language: "en", prefixScore: 0.0)) 
+Controller Opened Safari · PID 9958
+PASS foreground Safari from audio 3
+PASS 3 command(suite.Transcript(text: "Safari open chey.", score: 0.89878243, language: "en", prefixScore: 0.0)) 
+Controller Opened WhatsApp · PID 29556
+PASS foreground WhatsApp from audio 4
+PASS 4 command(suite.Transcript(text: "Hey Mitra. WhatsApp open chey.", score: 0.8636778, language: "en", prefixScore: 0.9770244)) 
+Controller Opened Safari · PID 9958
+PASS foreground Safari from audio 5
+PASS 5 command(suite.Transcript(text: "Mitra, Safari open chey.", score: 0.9007115, language: "en", prefixScore: 0.98855543)) 
+PASS 6 command(suite.Transcript(text: "Mitra, VS Code open chey.", score: 0.84622926, language: "en", prefixScore: 0.99211836)) 
+PASS 7 command(suite.Transcript(text: "Mitra, Downloads folder open chey.", score: 0.8847238, language: "en", prefixScore: 0.9931655)) 
+PASS 8 command(suite.Transcript(text: "Mitra, Naku java explain chey.", score: 0.74014986, language: "en", prefixScore: 0.9884081)) review
+PASS 9 command(suite.Transcript(text: "Mitra, Em chesthunnav.", score: 0.85701656, language: "en", prefixScore: 0.9839115)) 
+PASS 10 ignored(suite.Transcript(text: "Good morning.", score: 0.86833626, language: "en", prefixScore: 0.0)) 
+PASS 11 ignored(suite.Transcript(text: "Open VARTS app.", score: 0.6490663, language: "en", prefixScore: 0.0)) review
+PASS 12 ignored(suite.Transcript(text: "Safari open chey.", score: 0.89878243, language: "en", prefixScore: 0.0)) 
+PASS 13 ignored(suite.Transcript(text: "Can we meet tomorrow?", score: 0.9796467, language: "en", prefixScore: 0.0)) 
+PASS 14 ignored(suite.Transcript(text: "Chepu. M. Kavali.", score: 0.6200291, language: "en", prefixScore: 0.0)) review
+PASS 15 command(suite.Transcript(text: "Open Calendar.", score: 0.87112135, language: "en", prefixScore: 0.0)) 
+PASS all 16 audio fixtures
+Phase Disabled
+Phase Wake listening
+Reading 44.1 kHz fixture 0 wake
+Phase Finalizing speech
+Phase Wake detected
+Phase Disabled
+Phase Speaking
+Phase Disabled
+Phase Listening
+Reading 44.1 kHz fixture 2 command
+Phase Finalizing speech
+Phase Processing
+Phase Disabled
+Phase Processing
+Phase Executing
+Phase Disabled
+Phase Speaking
+Phase Disabled
+Phase Listening for follow-up
+Reading 44.1 kHz fixture 3 followUp
+Phase Finalizing speech
+Phase Processing
+Phase Disabled
+Phase Processing
+Phase Executing
+Phase Disabled
+Phase Speaking
+Phase Disabled
+Phase Listening for follow-up
+["Open WhatsApp.", "Opened WhatsApp · PID 29556", "Safari open chey.", "Opened Safari · PID 9958"] 
+PASS resumed follow-up mode after actual speech callbacks
+PASS two consecutive voice workflows from files
+Phase Disabled
+PASS mute clears pending input and background state
+Phase Wake listening
+Phase Finalizing speech
+Phase Disabled
+PASS mute invalidates in-flight recognition

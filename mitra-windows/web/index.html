@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MITRA 6 — Windows</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='0,83 14,13 26,41 15,84' fill='%23ffffff'/%3E%3Cpolygon points='100,83 86,13 74,41 85,84' fill='%23ffffff'/%3E%3Cpolygon points='14,13 50,56 86,13 50,91' fill='%2379e8ff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="theme-dark accent-cyan">
+  <div id="app" class="app-shell">
+    <!-- Top Command Bar -->
+    <header id="commandBar" class="command-bar">
+      <div class="bar-left">
+        <button id="btnNavToggle" class="icon-btn" title="Toggle navigation" aria-label="Toggle navigation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </button>
+        <div class="on-device-badge" title="MITRA Core runs locally on this Windows PC">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
+          <span>On device</span>
+        </div>
+      </div>
+
+      <button id="btnLogoHome" class="brand-btn" title="Home">
+        <svg class="cut-mark" viewBox="0 0 100 100" width="28" height="28" aria-hidden="true">
+          <defs>
+            <linearGradient id="cmA" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#6382ad"/></linearGradient>
+            <linearGradient id="cmB" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0%" stop-color="#7a8fad"/><stop offset="100%" stop-color="#ffffff"/></linearGradient>
+          </defs>
+          <polygon points="0,83 14,13 26,41 15,84" fill="url(#cmA)"/>
+          <polygon points="100,83 86,13 74,41 85,84" fill="url(#cmA)"/>
+          <polygon points="14,13 50,56 86,13 50,91" fill="url(#cmB)"/>
+          <polygon points="14,13 50,56 50,91" fill="url(#cmA)"/>
+        </svg>
+        <span class="brand-wordmark">MITRA</span>
+      </button>
+
+      <div class="bar-right">
+        <button id="btnWakeSwitch" class="wake-switch" title="Toggle wake listening">
+          <span class="mic-dot"></span>
+          <span id="wakeSwitchText">Microphone off</span>
+        </button>
+        <button id="btnMini" class="icon-btn" title="Floating mini mode" aria-label="Floating mini mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="12" width="6" height="5" rx="1" fill="currentColor" opacity="0.5"/></svg>
+        </button>
+        <button id="btnImmersive" class="icon-btn" title="Immersive mode" aria-label="Immersive mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+        <button id="btnSettingsTop" class="icon-btn" title="Settings (Ctrl+7)" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Immersive Exit Header (hidden unless immersive) -->
+    <div id="immersiveBar" class="immersive-bar hidden">
+      <div class="brand-inline">
+        <svg class="cut-mark" viewBox="0 0 100 100" width="26" height="26"><polygon points="0,83 14,13 26,41 15,84" fill="#dce7f5"/><polygon points="100,83 86,13 74,41 85,84" fill="#dce7f5"/><polygon points="14,13 50,56 86,13 50,91" fill="#7a8fad"/><polygon points="14,13 50,56 50,91" fill="#eaf5fc"/></svg>
+        <span class="brand-wordmark">MITRA</span>
+      </div>
+      <div class="bar-right">
+        <button id="btnImmSettings" class="icon-btn" title="Settings">⚙</button>
+        <button id="btnExitImmersive" class="btn btn-secondary">Exit Immersive (Esc)</button>
+      </div>
+    </div>
+
+    <!-- Issue banner -->
+    <div id="issueBanner" class="issue-banner hidden">
+      <span id="issueBannerText"></span>
+      <button id="btnIssueDiag" class="btn btn-small">Diagnostics</button>
+    </div>
+
+    <!-- Main Stage -->
+    <main class="main-area">
+      <!-- Floating Left Nav Rail -->
+      <nav id="navRail" class="nav-rail optic-pane hidden" aria-label="Main navigation"></nav>
+
+      <!-- HOME / COMMAND CENTER -->
+      <section id="pageHome" class="page page-home">
+        <canvas id="precisionField" class="precision-field"></canvas>
+        <div class="home-stage">
+          <canvas id="crystalCanvas" class="crystal-canvas" title="Click to talk • Drag to orbit • Scroll to zoom • Double-click to reset"></canvas>
+        </div>
+
+        <!-- Right Drawer (Activity / Instruments / Mission Progress) -->
+        <aside id="sideDrawer" class="side-drawer optic-pane hidden"></aside>
+
+        <!-- Center Caption + Controls -->
+        <div class="home-footer">
+          <div class="caption-block">
+            <h1 id="homePrompt" class="home-prompt">Start a conversation</h1>
+            <p id="homeSubprompt" class="home-subprompt">Click the crystal or press Enable Microphone to begin.</p>
+          </div>
+          <div id="controlDock" class="control-dock optic-pane">
+            <div class="quick-menu-wrap">
+              <button id="btnQuickMenu" class="icon-btn" title="Quick actions" aria-label="Quick actions">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </button>
+              <div id="quickMenu" class="popup-menu optic-pane hidden">
+                <button data-cmd="Open Chrome">Open Chrome</button>
+                <button data-cmd="Open Edge">Open Edge</button>
+                <button data-cmd="Open WhatsApp">Open WhatsApp</button>
+                <button data-cmd="Explain Java">Learn Java</button>
+                <button data-cmd="Teach me Python">Learn Python</button>
+                <button data-cmd="Open Downloads">Open Downloads</button>
+                <button data-cmd="Volume up">Volume Up</button>
+                <button data-cmd="What is visible on my screen?">Read Screen (OCR)</button>
+                <button data-cmd="Take a screenshot">Take Screenshot</button>
+              </div>
+            </div>
+
+            <div id="dockCenter" class="dock-center"></div>
+
+            <button id="btnToggleType" class="icon-btn" title="Type a command" aria-label="Type a command">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Lower Corners -->
+        <div class="corner-left">
+          <button id="btnActivity" class="icon-btn optic-mini" title="Activity" aria-label="Activity">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 15"/></svg>
+          </button>
+        </div>
+        <div class="corner-right">
+          <div class="quick-menu-wrap">
+            <button id="btnCamera" class="icon-btn optic-mini" title="Camera presets" aria-label="Camera presets">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+            </button>
+            <div id="cameraMenu" class="popup-menu optic-pane hidden">
+              <button data-preset="front">Front</button>
+              <button data-preset="orbit">Orbit</button>
+              <button data-preset="detail">Detail</button>
+              <button data-preset="cinematic">Cinematic</button>
+            </div>
+          </div>
+          <button id="btnInstruments" class="icon-btn optic-mini" title="Instruments" aria-label="Instruments">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- ASSISTANT PAGE -->
+      <section id="pageAssistant" class="page page-scroll hidden"></section>
+      <!-- WORKSPACE PAGE -->
+      <section id="pageWorkspace" class="page page-scroll hidden"></section>
+      <!-- AUTOMATION PAGE -->
+      <section id="pageAutomation" class="page page-scroll hidden"></section>
+      <!-- MEMORY PAGE -->
+      <section id="pageMemory" class="page page-scroll hidden"></section>
+      <!-- LEARNING PAGE -->
+      <section id="pageLearning" class="page page-scroll hidden"></section>
+      <!-- SETTINGS PAGE -->
+      <section id="pageSettings" class="page page-scroll hidden"></section>
+    </main>
+
+    <!-- Persistent Command Console (on non-home pages) -->
+    <div id="consoleBar" class="console-bar hidden">
+      <form id="consoleForm" class="console-form optic-pane">
+        <input id="consoleInput" type="text" placeholder="Ask MITRA (English or Telugu + English)…" autocomplete="off" />
+        <button id="consoleMic" type="button" class="icon-btn" title="Voice input">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+        </button>
+        <button id="consoleSend" type="submit" class="btn btn-primary btn-small">Send</button>
+      </form>
+    </div>
+
+    <!-- Approval Confirmation Modal -->
+    <div id="approvalOverlay" class="modal-overlay hidden">
+      <div class="modal-card optic-pane">
+        <h2 id="approvalTitle" class="modal-title"></h2>
+        <div id="approvalWaPreview" class="wa-preview hidden">
+          <div class="wa-row"><span class="eyebrow">RECIPIENT</span><strong id="approvalWaRecipient"></strong></div>
+          <div class="divider"></div>
+          <span class="eyebrow">EXACT MESSAGE</span>
+          <p id="approvalWaMessage" class="wa-msg"></p>
+        </div>
+        <pre id="approvalDetail" class="modal-detail"></pre>
+        <div id="approvalReminderFields" class="reminder-fields hidden">
+          <label>Title <input id="remTitleInput" type="text" class="text-input" /></label>
+          <label>Due <input id="remDueInput" type="datetime-local" class="text-input" /></label>
+        </div>
+        <div class="modal-actions">
+          <button id="btnDecline" class="btn btn-secondary">Decline (Esc)</button>
+          <button id="btnApprove" class="btn btn-primary">Approve</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast optic-pane hidden"></div>
+  </div>
+
+  <!-- Floating Mini Mode Overlay -->
+  <div id="miniShell" class="mini-shell hidden">
+    <div class="mini-header">
+      <span class="brand-wordmark small">MITRA</span>
+      <div class="bar-right">
+        <button id="btnMiniMic" class="icon-btn" title="Toggle mic">🎙</button>
+        <button id="btnMiniExpand" class="icon-btn" title="Expand to full cockpit">⤢</button>
+      </div>
+    </div>
+    <canvas id="miniCrystalCanvas" class="mini-crystal"></canvas>
+    <div id="miniStatus" class="mini-status">Ready</div>
+    <form id="miniForm" class="mini-form">
+      <input id="miniInput" type="text" placeholder="Type a command…" />
+      <button type="submit" class="btn btn-primary btn-small">Go</button>
+    </form>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

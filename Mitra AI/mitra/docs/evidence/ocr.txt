@@ -1,0 +1,20 @@
+Assistant
+Mitra
+Q Home
+Assistant
+Workspace
+Automation
+Memory
+Learning
+Settings
+Ask Mitra...
+• On this Mac
+Qwen2.5 Coder 7B
+Mic off
+How can I help?
+Type a request or press 19M to speak.
+Learn Java
+Show Downloads
+Study reminder
+Enable "Hey Mitra"
+PASS OCR on running Mitra window

@@ -1,0 +1,11 @@
+Version 27.3.1 (Build 26C91) • Apple Silicon • Apple M4
+16 GiB RAM • 1.8 GiB free + reclaimable estimate • 212 GiB disk free
+Microphone   Granted
+Accessibility   Not granted
+Screen recording   Granted
+Reminders   Not requested
+Apple Events   Not used (per target)
+Opened Safari · PID 4168
+VS Code is not installed or registered with macOS.
+Finder accepted ~/Downloads
+Finder window query returned Downloads

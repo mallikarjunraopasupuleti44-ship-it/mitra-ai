@@ -1,0 +1,9 @@
+build/Mitra.app: valid on disk
+build/Mitra.app: satisfies its Designated Requirement
+Executable=~/Desktop/Mitra AI/mitra/build/Mitra.app/Contents/MacOS/Mitra
+[Dict]
+	[Key] com.apple.security.device.audio-input
+	[Value]
+		[Bool] true
+Mitra listens only when you start dictation, run a microphone test or enable wake listening. Speech stays on this Mac.
+0.1.1

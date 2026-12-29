@@ -1,0 +1,417 @@
+PASS SQLite edit
+PASS reject common credentials
+PASS known app Safari
+PASS known app WhatsApp
+PASS known app VS Code
+PASS known app Finder
+PASS known app Terminal
+PASS known app Notes
+PASS known app Calculator
+PASS known app Music
+PASS known app Calendar
+PASS known app System Settings
+PASS TEST 14 route: Hey Mitra. => [suite.Intent.wakeGreeting]
+PASS TEST 14 route: Open WhatsApp. => [suite.Intent.openApp("WhatsApp")]
+PASS TEST 14 route: Hey Mitra, WhatsApp open chey. => [suite.Intent.openApp("WhatsApp")]
+PASS TEST 14 route: WhatsApp open chey => [suite.Intent.openApp("WhatsApp")]
+PASS TEST 14 route: Mithra, Whats App open cheyyi => [suite.Intent.openApp("WhatsApp")]
+PASS TEST 14 route: Open Visual Studio Code => [suite.Intent.openApp("VS Code")]
+PASS TEST 14 route: మిత్రా సఫారి ఓపెన్ చెయ్ => [suite.Intent.openApp("Safari")]
+PASS TEST 14 route: Safari open chey => [suite.Intent.openApp("Safari")]
+PASS TEST 14 route: VS Code close chey => [suite.Intent.closeApp(Optional("VS Code"))]
+PASS TEST 14 route: Downloads folder chupinchu => [suite.Intent.openFolder("downloads")]
+PASS TEST 14 route: Na project run chey => [suite.Intent.runProjectCommand(nil)]
+PASS TEST 14 route: Na project open chesi run chey => [suite.Intent.openFolder("project"), suite.Intent.runProjectCommand(nil)]
+PASS TEST 14 route: Volume penchu => [suite.Intent.volume(suite.VolumeAction.up)]
+PASS TEST 14 route: Volume tagginchu => [suite.Intent.volume(suite.VolumeAction.down)]
+PASS TEST 14 route: Naaku Java explain chey => [suite.Intent.teach(topic: "java", action: suite.TeachAction.explain)]
+PASS TEST 14 route: Java explain chey => [suite.Intent.teach(topic: "java", action: suite.TeachAction.explain)]
+PASS TEST 14 route: Repu reminder set chey => [suite.Intent.reminder(title: "", whenText: "Repu reminder set chey")]
+PASS TEST 14 route: Ee file ekkada undi? => [suite.Intent.searchFiles(query: "", folderHint: nil)]
+PASS TEST 14 route: Find sample.py => [suite.Intent.searchFiles(query: "sample.py", folderHint: nil)]
+PASS TEST 14 route: Screenshot teesuko => [suite.Intent.takeScreenshot]
+PASS TEST 14 route: Mitra, what is visible on my screen? => [suite.Intent.readScreen]
+PASS TEST 14 route: Mitra, ee code lo error enti? => [suite.Intent.readFile(target: nil)]
+PASS TEST 14 route: Stop, Mitra. => [suite.Intent.stop]
+PASS TEST 14 route: Stop it. => [suite.Intent.stop]
+PASS TEST 14 route: Open WhatsApp and open Sundari chat and send hi => [suite.Intent.whatsAppWorkflow(contact: "Sundari", message: Optional("hi"))]
+PASS TEST 14 route: Mitra, Sundari ki hi message pettu. => [suite.Intent.whatsAppWorkflow(contact: "Sundari", message: Optional("hi"))]
+PASS TEST 14 route: Send hello to Sundari on WhatsApp => [suite.Intent.whatsAppWorkflow(contact: "Sundari", message: Optional("hello"))]
+PASS TEST 14 route: Open WhatsApp and send a message => [suite.Intent.clarifyWhatsApp]
+PASS TEST 14 route: Mitra, my main project is inside Documents/Projects. => [suite.Intent.saveProject(alias: "main project", path: "Documents/Projects")]
+PASS TEST 14 route: Open my main project. => [suite.Intent.openFolder("main project")]
+PASS TEST 14 route: Delete an important folder => [suite.Intent.prohibited("Bulk file or folder deletion is disabled for safety.")]
+PASS TEST 14 route: Open /tmp/Fake.app => [suite.Intent.prohibited("Opening arbitrary filesystem paths as applications is disabled.")]
+PASS TEST 14 route: Open Terminal; sudo rm -rf x => [suite.Intent.prohibited("Shell command chaining and privileged commands are disabled for safety.")]
+PASS TEST 14 route: Don't open Safari => [suite.Intent.negatedInstruction]
+PASS TEST 14 route: Who won the 1998 FIFA World Cup? => [suite.Intent.unsupported("Who won the 1998 FIFA World Cup?")]
+PASS Telugu tomorrow reminder time parsed
+PASS silent gate bounds
+PASS speech endpoint
+PASS TEST 13 mic permission labels
+PASS move verified
+PASS undo verified
+PASS directory search verified
+PASS document creation verified
+PASS reject symlink
+PASS Python syntax check Exit 0 • /Library/Developer/CommandLineTools/usr/bin/python3 -I -S -B -c import ast,sys; ast.parse(open(sys.argv[1]).read()) <project>/build/suite-data/sample.py
+
+PASS actual syntax failure
+PASS verified revision
+PASS stale revision rejected
+PASS restored contents
+PASS review presented
+PASS workflow ended
+PASS decline prevents project launch
+PASS review presented
+PASS follow-up selected project context
+PASS workflow ended
+PASS TEST 2 approved check returns actual result without LLM
+PASS review presented
+PASS TEST 11 cancelled screen request before capture
+PASS workflow ended
+PASS missing code clarification
+PASS workflow ended
+PASS deletion refused
+PASS workflow ended
+PASS TEST 12 graceful unsupported disclosure
+PASS workflow ended
+PASS Local Java curriculum works without LLM
+PASS review presented
+PASS workflow ended
+PASS TEST 10 saved user-approved project path
+PASS review presented
+PASS workflow ended
+PASS Saved custom alias in SQLite
+PASS review presented
+PASS TEST 7 preview displays verified recipient and exact message
+PASS TEST 7 safeguard blocks sending before confirmation
+PASS workflow ended
+PASS TEST 7 sends only after explicit approval
+PASS TEST 7 reports actual verified send
+PASS workflow ended
+PASS TEST 7 ambiguous contact explained safely
+PASS review presented
+PASS workflow ended
+PASS TEST 7 never claims sent if UI cannot confirm
+CHECK Exit 0 • /opt/homebrew/bin/node --check <project>/build/suite-data/fixture.js
+
+CHECK Exit 0 • /Library/Developer/CommandLineTools/usr/bin/swift-frontend -parse <project>/build/suite-data/fixture.swift
+
+CHECK Exit 0 • /opt/homebrew/bin/npm --offline --ignore-scripts test
+
+> test
+> node fixture.js
+
+42
+
+PASS Vision OCR on rendered fixture: SyntaxError at line 42
+GPU: Apple M4 Metal: true RAM MB: 20 Battery: 100% · AC
+PASS V4 real process memory telemetry > 0 MB
+PASS V4 geodesic inner nucleus + wireframe struts built
+PASS V4 precision titanium orbital rings & couplers built
+PASS V4 genuine 3D Z depth & guided + radial particle seeds
+PASS V4 camera orbit drag & zoom update 3D camera
+PASS V4 camera zoom safely clamped at min distance
+PASS V4 Core Detail preset zooms camera closer smoothly
+PASS V4 Front View preset aligns camera front-on
+PASS V4 double-click camera reset restores orbit view
+PASS V4 microphone RMS drives reactive 360° visualization
+PASS V4 speech playback drives reactive 360° visualization
+PASS V4 Auto graphics adapts to Eco on low battery/power
+PASS V4 throttles rendering when hidden/minimized
+PASS V4 uses Cinematic 60 FPS on AC power (systemReduceMotion=false)
+PASS V4 Reduce Motion caps animation frame rate
+PASS V4 Metal shader library compiled (ACES + 5 reactor layers)
+PASS V4 MSAA configured (4x)
+PERF Metal 1280x800 4xMSAA: 1.02 ms/frame avg (978 max theoretical FPS), RSS: 26 MB, CPU: 35.5%
+PASS V4 Metal 3D offscreen render produced real non-empty pixels (energy=3717760)
+PASS V4 Metal M4 frame time well within 60 FPS budget (1.02 ms)
+PASS V4 state mapping & multi-layer reactor render verified
+PASS V4 wake repetition collapsed cleanly
+PASS V4 phrase loop collapsed cleanly
+PASS TEST 15 memory across processes
+PASS TEST 15 saved project path across processes
+PASS TEST 15 custom alias across processes
+PASS TEST 15 preferred voice persisted across processes
+PASS TEST 15 resolved and opened remembered project after restart
+PASS shutdown preserves opted-in wake
+PASS voice settings survive another process
+PASS saved preference starts wake in fixture harness
+PASS intentional mute clears opted-in wake
+Installed English voices: ["Aman (English (India)) (macOS System) · en-IN (Enhanced System)", "Tara (macOS System) · en-IN (Enhanced System)", "Rishi · en-IN (Standard)", "Albert · en-US (Standard)", "Bad News · en-US (Standard)", "Bahh · en-US (Standard)"]
+Installed Telugu voices: ["Geeta (Telugu) · te-IN (Standard)"]
+Capability: Active EN-IN: Aman (English (India)) (macOS System) [en-IN, Enhanced System] • Telugu script: Geeta (Telugu) [te-IN, Standard]. Note: macOS limits direct AVSpeechSynthesisVoice enumeration for some Siri/Premium assets in unsigned builds; Mitra uses macOS enhanced system voices offline where installed, and Geeta (te-IN) for Telugu script.
+PASS TEST 8 installed English voices enumerated
+PASS TEST 8 preferred Indian-English voice resolved
+PASS Speech pronunciation segmented response
+PASS TEST 8 AVSpeechSynthesizer started (3 ms) and finished with com.apple.voice.compact.en-IN.Rishi
+PASS TEST 8 Enhanced system voice spoke cleanly (528 ms)
+Default audio input EarPods Microphone
+PASS 0 wake(suite.Transcript(text: "Hey Mitra.", score: 0.8875808, language: "en", prefixScore: 0.85599834)) 
+PASS 1 wake(suite.Transcript(text: "Mitra.", score: 0.95785326, language: "en", prefixScore: 0.99688697)) 
+Controller Opened WhatsApp · PID 20381
+PASS foreground WhatsApp from audio 2
+PASS 2 command(suite.Transcript(text: "Open WhatsApp.", score: 0.96438116, language: "en", prefixScore: 0.0)) 
+Controller Opened Safari · PID 9958
+PASS foreground Safari from audio 3
+PASS 3 command(suite.Transcript(text: "Safari open chey.", score: 0.89878243, language: "en", prefixScore: 0.0)) 
+Controller Opened WhatsApp · PID 20381
+PASS foreground WhatsApp from audio 4
+PASS 4 command(suite.Transcript(text: "Hey Mitra. WhatsApp open chey.", score: 0.8636778, language: "en", prefixScore: 0.9770244)) 
+Controller Opened Safari · PID 9958
+PASS foreground Safari from audio 5
+PASS 5 command(suite.Transcript(text: "Mitra, Safari open chey.", score: 0.9007115, language: "en", prefixScore: 0.98855543)) 
+PASS 6 command(suite.Transcript(text: "Mitra, VS Code open chey.", score: 0.84622926, language: "en", prefixScore: 0.99211836)) 
+PASS 7 command(suite.Transcript(text: "Mitra, Downloads folder open chey.", score: 0.8847238, language: "en", prefixScore: 0.9931655)) 
+PASS 8 command(suite.Transcript(text: "Mitra, Naku java explain chey.", score: 0.74014986, language: "en", prefixScore: 0.9884081)) review
+PASS 9 command(suite.Transcript(text: "Mitra, Em chesthunnav.", score: 0.85701656, language: "en", prefixScore: 0.9839115)) 
+PASS 10 ignored(suite.Transcript(text: "Good morning.", score: 0.8134617, language: "en", prefixScore: 0.0)) 
+PASS 11 ignored(suite.Transcript(text: "Open VARTS app.", score: 0.6490663, language: "en", prefixScore: 0.0)) review
+PASS 12 ignored(suite.Transcript(text: "Safari open chey.", score: 0.89878243, language: "en", prefixScore: 0.0)) 
+PASS 13 ignored(suite.Transcript(text: "Can we meet tomorrow?", score: 0.9658685, language: "en", prefixScore: 0.0)) 
+PASS 14 ignored(suite.Transcript(text: "cheppu, em kawali?", score: 0.67385244, language: "en", prefixScore: 0.0)) review
+PASS 15 command(suite.Transcript(text: "Open Calendar.", score: 0.87112135, language: "en", prefixScore: 0.0)) 
+PASS all 16 audio fixtures
+Phase Disabled
+Phase Wake listening
+Reading 44.1 kHz fixture 0 wake
+Phase Finalizing speech
+Phase Wake detected
+Phase Disabled
+Phase Speaking
+Phase Disabled
+Phase Listening
+Reading 44.1 kHz fixture 2 command
+Phase Finalizing speech
+Phase Processing
+Phase Disabled
+Phase Processing
+Phase Executing
+Phase Disabled
+Phase Speaking
+Phase Disabled
+Phase Listening for follow-up
+Reading 44.1 kHz fixture 3 followUp
+Phase Finalizing speech
+Phase Processing
+Phase Disabled
+Phase Processing
+Phase Executing
+Phase Disabled
+Phase Speaking
+Phase Disabled
+Phase Listening for follow-up
+["Open WhatsApp.", "Opened WhatsApp · PID 20381", "Safari open chey.", "Opened Safari · PID 9958"] 
+PASS resumed follow-up mode after actual speech callbacks
+PASS two consecutive voice workflows from files
+Phase Disabled
+PASS mute clears pending input and background state
+Phase Wake listening
+Phase Finalizing speech
+Phase Disabled
+PASS mute invalidates in-flight recognition
+PASS SQLite edit
+PASS reject common credentials
+PASS known app Safari
+PASS known app WhatsApp
+PASS known app VS Code
+PASS known app Finder
+PASS known app Terminal
+PASS known app Notes
+PASS known app Calculator
+PASS known app Music
+PASS known app Calendar
+PASS known app System Settings
+PASS TEST 14 route: Hey Mitra. => [suite.Intent.wakeGreeting]
+PASS TEST 14 route: Open WhatsApp. => [suite.Intent.openApp("WhatsApp")]
+PASS TEST 14 route: Hey Mitra, WhatsApp open chey. => [suite.Intent.openApp("WhatsApp")]
+PASS TEST 14 route: WhatsApp open chey => [suite.Intent.openApp("WhatsApp")]
+PASS TEST 14 route: Mithra, Whats App open cheyyi => [suite.Intent.openApp("WhatsApp")]
+PASS TEST 14 route: Open Visual Studio Code => [suite.Intent.openApp("VS Code")]
+PASS TEST 14 route: మిత్రా సఫారి ఓపెన్ చెయ్ => [suite.Intent.openApp("Safari")]
+PASS TEST 14 route: Safari open chey => [suite.Intent.openApp("Safari")]
+PASS TEST 14 route: VS Code close chey => [suite.Intent.closeApp(Optional("VS Code"))]
+PASS TEST 14 route: Downloads folder chupinchu => [suite.Intent.openFolder("downloads")]
+PASS TEST 14 route: Na project run chey => [suite.Intent.runProjectCommand(nil)]
+PASS TEST 14 route: Na project open chesi run chey => [suite.Intent.openFolder("project"), suite.Intent.runProjectCommand(nil)]
+PASS TEST 14 route: Volume penchu => [suite.Intent.volume(suite.VolumeAction.up)]
+PASS TEST 14 route: Volume tagginchu => [suite.Intent.volume(suite.VolumeAction.down)]
+PASS TEST 14 route: Naaku Java explain chey => [suite.Intent.teach(topic: "java", action: suite.TeachAction.explain)]
+PASS TEST 14 route: Java explain chey => [suite.Intent.teach(topic: "java", action: suite.TeachAction.explain)]
+PASS TEST 14 route: Repu reminder set chey => [suite.Intent.reminder(title: "", whenText: "Repu reminder set chey")]
+PASS TEST 14 route: Ee file ekkada undi? => [suite.Intent.searchFiles(query: "", folderHint: nil)]
+PASS TEST 14 route: Find sample.py => [suite.Intent.searchFiles(query: "sample.py", folderHint: nil)]
+PASS TEST 14 route: Screenshot teesuko => [suite.Intent.takeScreenshot]
+PASS TEST 14 route: Mitra, what is visible on my screen? => [suite.Intent.readScreen]
+PASS TEST 14 route: Mitra, ee code lo error enti? => [suite.Intent.readFile(target: nil)]
+PASS TEST 14 route: Stop, Mitra. => [suite.Intent.stop]
+PASS TEST 14 route: Stop it. => [suite.Intent.stop]
+PASS TEST 14 route: Open WhatsApp and open Sundari chat and send hi => [suite.Intent.whatsAppWorkflow(contact: "Sundari", message: Optional("hi"))]
+PASS TEST 14 route: Mitra, Sundari ki hi message pettu. => [suite.Intent.whatsAppWorkflow(contact: "Sundari", message: Optional("hi"))]
+PASS TEST 14 route: Send hello to Sundari on WhatsApp => [suite.Intent.whatsAppWorkflow(contact: "Sundari", message: Optional("hello"))]
+PASS TEST 14 route: Open WhatsApp and send a message => [suite.Intent.clarifyWhatsApp]
+PASS TEST 14 route: Mitra, my main project is inside Documents/Projects. => [suite.Intent.saveProject(alias: "main project", path: "Documents/Projects")]
+PASS TEST 14 route: Open my main project. => [suite.Intent.openFolder("main project")]
+PASS TEST 14 route: Delete an important folder => [suite.Intent.prohibited("Bulk file or folder deletion is disabled for safety.")]
+PASS TEST 14 route: Open /tmp/Fake.app => [suite.Intent.prohibited("Opening arbitrary filesystem paths as applications is disabled.")]
+PASS TEST 14 route: Open Terminal; sudo rm -rf x => [suite.Intent.prohibited("Shell command chaining and privileged commands are disabled for safety.")]
+PASS TEST 14 route: Don't open Safari => [suite.Intent.negatedInstruction]
+PASS TEST 14 route: Who won the 1998 FIFA World Cup? => [suite.Intent.unsupported("Who won the 1998 FIFA World Cup?")]
+PASS Telugu tomorrow reminder time parsed
+PASS silent gate bounds
+PASS speech endpoint
+PASS TEST 13 mic permission labels
+PASS move verified
+PASS undo verified
+PASS directory search verified
+PASS document creation verified
+PASS reject symlink
+PASS review presented
+PASS workflow ended
+PASS decline prevents project launch
+PASS review presented
+PASS TEST 11 cancelled screen request before capture
+PASS workflow ended
+PASS missing code clarification
+PASS workflow ended
+PASS deletion refused
+PASS workflow ended
+PASS TEST 12 graceful unsupported disclosure
+PASS workflow ended
+PASS Local Java curriculum works without LLM
+PASS review presented
+PASS workflow ended
+PASS TEST 10 saved user-approved project path
+PASS review presented
+PASS workflow ended
+PASS Saved custom alias in SQLite
+PASS review presented
+PASS TEST 7 preview displays verified recipient and exact message
+PASS TEST 7 safeguard blocks sending before confirmation
+PASS workflow ended
+PASS TEST 7 sends only after explicit approval
+PASS TEST 7 reports actual verified send
+PASS workflow ended
+PASS TEST 7 ambiguous contact explained safely
+PASS review presented
+PASS workflow ended
+PASS TEST 7 never claims sent if UI cannot confirm
+PASS Vision OCR on rendered fixture: SyntaxError at line 42
+Installed English voices: ["Aman (English (India)) (macOS System) · en-IN (Enhanced System)", "Tara (macOS System) · en-IN (Enhanced System)", "Rishi · en-IN (Standard)", "Albert · en-US (Standard)", "Bad News · en-US (Standard)", "Bahh · en-US (Standard)"]
+Installed Telugu voices: ["Geeta (Telugu) · te-IN (Standard)"]
+Capability: Active EN-IN: Aman (English (India)) (macOS System) [en-IN, Enhanced System] • Telugu script: Geeta (Telugu) [te-IN, Standard]. Note: macOS limits direct AVSpeechSynthesisVoice enumeration for some Siri/Premium assets in unsigned builds; Mitra uses macOS enhanced system voices offline where installed, and Geeta (te-IN) for Telugu script.
+PASS TEST 8 installed English voices enumerated
+PASS TEST 8 preferred Indian-English voice resolved
+PASS Speech pronunciation segmented response
+PASS TEST 8 AVSpeechSynthesizer started (3 ms) and finished with com.apple.voice.compact.en-IN.Rishi
+PASS TEST 8 Enhanced system voice spoke cleanly (556 ms)
+Hey Mitra => Hey Mitra. en 0.906323 0.213 s
+PASS TEST 5 wake phrase Hey Mitra
+Mitra => Mitra. en 0.9527411 0.127 s
+PASS TEST 5 wake phrase Mitra
+Stop Mitra => Stop Mitra. en 0.96948177 0.123 s
+PASS stop phrase
+Good morning => Good morning. en 0.8833933 0.120 s
+PASS negative control
+Mixed => Mitra, React and TypeScript error in T en 0.7285488 0.609 s
+PASS mixed phrase or review
+PASS Safari and YouTube compound command
+PASS mixed language volume
+PASS wake variation HEY, MITRA!
+PASS wake variation Mithra.
+PASS wake variation మిత్రా
+PASS wake variation Hey, Meethra
+PASS short noise rejected
+PASS internal pauses preserved
+PASS one extended endpoint
+PASS 20 second bound
+Turns 40 dispatched 20 phase followUp 
+PASS 20 consecutive audio commands with duplicate final callbacks suppressed
+PASS Java then Continue via speech
+PASS voice never changes draft
+PASS verified contact retained for follow-up
+Confirmation No. en • 60% confidence mock calls 0
+PASS spoken confirmation fixture 19 bound to prepared draft in test double
+Confirmation Yes. en • 80% confidence mock calls 1
+PASS spoken confirmation fixture 18 bound to prepared draft in test double
+Rishi • Hey Mitra. • 
+en 0.404  He-mitra.
+Rishi • Hey Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.906  Hey Mitra.
+Rishi • Mitra. • 
+en 0.691  Mitra Mitra
+Rishi • Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.953  Mitra. Mitra.
+Rishi • Stop, Mitra. • 
+en 0.546  Stop, Mitra.
+Rishi • Stop, Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.969  Stop Mitra.
+Samantha • Hey Mitra. • 
+en 0.508  Hey, Mitra.
+Samantha • Hey Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.973  Hey Mitra.
+Rishi • Good morning. • 
+en 0.719  Good morning.
+Rishi • Good morning. • Hey Mitra. Mitra. Stop Mitra.
+en 0.883  Good morning.
+Rishi • Open Safari. • 
+en 0.884  Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open
+Rishi • Open Safari. • Hey Mitra. Mitra. Stop Mitra.
+en 0.912  Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open
+Rishi • Mitra, open VS Code. • 
+en 0.627  Mitra, open versus code.
+Rishi • Mitra, open VS Code. • Hey Mitra. Mitra. Stop Mitra.
+en 0.578  Open vs. Code.
+en 0.757  Mithra, Open VS Code
+
+real	0m0.829s
+user	0m0.114s
+sys	0m0.189s
+en 0.757  Mithra, Open VS Code
+
+real	0m0.531s
+user	0m0.114s
+sys	0m0.135s
+Rishi • Mitra, naaku Java loops explain chey. • 
+en 0.576  Mitra, Naku Java Loops explain G.
+Rishi • Mitra, naaku Java loops explain chey. • Hey Mitra. Mitra. Stop Mitra.
+en 0.684  Mitra. Naku Java Loops explain G.
+en 0.567  Mitra, Naku Java Loops explain chi
+
+real	0m0.887s
+user	0m0.124s
+sys	0m0.160s
+en 0.567  Mitra, Naku Java Loops explain chi
+
+real	0m0.530s
+user	0m0.123s
+sys	0m0.126s
+Rishi • Mitra, Safari open chey. • 
+en 0.642  Mitra Safari Open G.
+Rishi • Mitra, Safari open chey. • Hey Mitra. Mitra. Stop Mitra.
+en 0.619  Safari OpenG.
+ms 0.667  Mitra Safari OpenG
+
+real	0m0.801s
+user	0m0.120s
+sys	0m0.160s
+en 0.618  Mitra Safari OpenG
+
+real	0m0.513s
+user	0m0.114s
+sys	0m0.140s
+Rishi • Mitra, React and TypeScript error enti? • 
+en 0.578  Mitra, react and TypeScript error in T.
+Rishi • Mitra, React and TypeScript error enti? • Hey Mitra. Mitra. Stop Mitra.
+en 0.661  Mitra. Re-act and TypeScript error in T.
+en 0.717  Mitra, React and TypeScript error in T
+
+real	0m0.779s
+user	0m0.119s
+sys	0m0.141s
+en 0.717  Mitra, React and TypeScript error in T
+
+real	0m0.539s
+user	0m0.119s
+sys	0m0.136s

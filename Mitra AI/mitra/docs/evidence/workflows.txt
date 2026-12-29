@@ -1,0 +1,60 @@
+PASS SQLite edit
+PASS reject common credentials
+PASS route Mitra, Safari open chey.
+PASS route Mitra, open VS Code.
+PASS route Mitra, Downloads folder show chey.
+PASS route Mitra, what is visible on my screen?
+PASS route Mitra, remind me to study at 8 PM.
+PASS route Mitra, ee code lo error enti?
+PASS route Stop, Mitra.
+PASS route Delete an important folder
+PASS route Run it.
+PASS route Na project open chesi run chey.
+PASS route Don't open Safari
+PASS next 8 PM
+PASS silent gate bounds
+PASS speech endpoint
+PASS move verified
+PASS undo verified
+PASS reject symlink
+PASS Python syntax check Exit 0 • /Library/Developer/CommandLineTools/usr/bin/python3 -I -S -B -c import ast,sys; ast.parse(open(sys.argv[1]).read()) ~/Desktop/Mitra AI/mitra/build/suite-data/sample.py
+
+PASS actual syntax failure Exit 1 • /Library/Developer/CommandLineTools/usr/bin/python3 -I -S -B -c import ast,sys; ast.parse(open(sys.argv[1]).read()) ~/Desktop/Mitra AI/mitra/build/suite-data/sample.py
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/ast.py", line 50, in parse
+    return compile(source, filename, mode, flags,
+  File "<unknown>", line 1
+    if :
+       ^
+SyntaxError: invalid syntax
+
+PASS verified revision
+PASS stale revision rejected
+PASS restored contents
+PASS review presented
+PASS workflow ended
+PASS decline prevents project launch
+PASS review presented
+PASS follow-up selected project context
+PASS workflow ended
+PASS approved check returns actual result
+PASS review presented
+PASS cancelled screen request before capture
+PASS workflow ended
+PASS missing code clarification
+PASS workflow ended
+PASS deletion refused
+CHECK Exit 0 • /opt/homebrew/bin/node --check ~/Desktop/Mitra AI/mitra/build/suite-data/fixture.js
+
+CHECK Exit 0 • /Library/Developer/CommandLineTools/usr/bin/swift-frontend -parse ~/Desktop/Mitra AI/mitra/build/suite-data/fixture.swift
+
+CHECK Exit 0 • /opt/homebrew/bin/npm --offline --ignore-scripts test
+
+> test
+> node fixture.js
+
+42
+
+PASS Vision OCR on rendered fixture: SyntaxError at line 42
+PASS memory across processes

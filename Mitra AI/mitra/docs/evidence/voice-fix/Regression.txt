@@ -1,0 +1,280 @@
+voice/Input.swift:91:14: warning: 'installTap(onBus:bufferSize:format:block:)' was deprecated in macOS 27.0 [#DeprecatedDeclaration]
+89 | 
+90 |     func install(_ node:AVAudioInputNode, deliver:@escaping (Result<(Float,[Float]?),Error>)->Void) {
+91 |         node.installTap(onBus:0,bufferSize:2048,format:converter.inputFormat) { [self] input,_ in
+   |              `- warning: 'installTap(onBus:bufferSize:format:block:)' was deprecated in macOS 27.0 [#DeprecatedDeclaration]
+92 |             do { if let update = try process(input) {deliver(.success(update))} }
+93 |             catch {deliver(.failure(error))}
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+PASS SQLite edit
+PASS reject common credentials
+PASS known app PyCharm
+PASS known app Google Chrome
+PASS known app Terminal
+PASS known app Calculator
+PASS known app Music
+PASS known app Xcode
+PASS known app System Settings
+PASS known app Calendar
+PASS known app VS Code
+PASS known app Notes
+PASS known app Safari
+PASS known app WhatsApp
+PASS known app Cursor
+PASS known app Finder
+PASS route Open WhatsApp.
+PASS route Hey Mitra, WhatsApp open chey.
+PASS route Mithra, Whats App open cheyyi
+PASS route Open Visual Studio Code
+PASS route మిత్రా సఫారి ఓపెన్ చెయ్
+PASS route Open Chrome
+PASS route Open TextEdit
+PASS route Open System Settings
+PASS route Open WhatsApp and send a message
+PASS route Open /tmp/Fake.app
+PASS route Open Terminal; sudo rm -rf x
+PASS route Open Settings and disable security
+PASS route Mitra, naaku Java explain chey.
+PASS route Mitra, em chesthunnav?
+PASS route Mitra, Downloads folder open chey.
+PASS route Mitra, Safari open chey.
+PASS route Mitra, open VS Code.
+PASS route Mitra, Downloads folder show chey.
+PASS route Mitra, what is visible on my screen?
+PASS route Mitra, remind me to study at 8 PM.
+PASS route Mitra, ee code lo error enti?
+PASS route Stop, Mitra.
+PASS route Delete an important folder
+PASS route Run it.
+PASS route Na project open chesi run chey.
+PASS route Don't open Safari
+PASS next 8 PM
+PASS silent gate bounds
+PASS speech endpoint
+PASS move verified
+PASS undo verified
+PASS reject symlink
+PASS Python syntax check Exit 0 • /Library/Developer/CommandLineTools/usr/bin/python3 -I -S -B -c import ast,sys; ast.parse(open(sys.argv[1]).read()) ~/Desktop/Mitra AI/mitra/build/suite-data/sample.py
+
+PASS actual syntax failure Exit 1 • /Library/Developer/CommandLineTools/usr/bin/python3 -I -S -B -c import ast,sys; ast.parse(open(sys.argv[1]).read()) ~/Desktop/Mitra AI/mitra/build/suite-data/sample.py
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/ast.py", line 50, in parse
+    return compile(source, filename, mode, flags,
+  File "<unknown>", line 1
+    if :
+       ^
+SyntaxError: invalid syntax
+
+PASS verified revision
+PASS stale revision rejected
+PASS restored contents
+PASS review presented
+PASS workflow ended
+PASS decline prevents project launch
+PASS review presented
+PASS follow-up selected project context
+PASS workflow ended
+PASS approved check returns actual result
+PASS review presented
+PASS cancelled screen request before capture
+PASS workflow ended
+PASS missing code clarification
+PASS workflow ended
+PASS deletion refused
+CHECK Exit 0 • /opt/homebrew/bin/node --check ~/Desktop/Mitra AI/mitra/build/suite-data/fixture.js
+
+CHECK Exit 0 • /Library/Developer/CommandLineTools/usr/bin/swift-frontend -parse ~/Desktop/Mitra AI/mitra/build/suite-data/fixture.swift
+
+CHECK Exit 0 • /opt/homebrew/bin/npm --offline --ignore-scripts test
+
+> test
+> node fixture.js
+
+42
+
+PASS Vision OCR on rendered fixture: SyntaxError at line 42
+PASS memory across processes
+Default audio input EarPods Microphone
+PASS 0 wake(suite.Transcript(text: "Hey Mitra.", score: 0.8875808, language: "en", prefixScore: 0.85599834)) 
+PASS 1 wake(suite.Transcript(text: "Mitra. Mitra.", score: 0.95785326, language: "en", prefixScore: 0.99688697)) 
+Controller Opened WhatsApp · PID 4219
+PASS foreground WhatsApp from audio 2
+PASS 2 command(suite.Transcript(text: "Open WhatsApp.", score: 0.96438116, language: "en", prefixScore: 0.0)) 
+Controller Opened Safari · PID 4168
+PASS foreground Safari from audio 3
+PASS 3 command(suite.Transcript(text: "Safari open chey.", score: 0.8970252, language: "en", prefixScore: 0.0)) 
+Controller Opened WhatsApp · PID 4219
+PASS foreground WhatsApp from audio 4
+PASS 4 command(suite.Transcript(text: "Hey Mitra. WhatsApp open chey.", score: 0.8623924, language: "en", prefixScore: 0.9763958)) 
+Controller Opened Safari · PID 4168
+PASS foreground Safari from audio 5
+PASS 5 command(suite.Transcript(text: "Mitra, Safari open chey.", score: 0.90173686, language: "en", prefixScore: 0.9879103)) 
+PASS 6 command(suite.Transcript(text: "Mitra, VS Code open chey.", score: 0.8470064, language: "en", prefixScore: 0.99185336)) 
+PASS 7 command(suite.Transcript(text: "Mitra, Downloads folder open chey.", score: 0.8809145, language: "en", prefixScore: 0.99310803)) 
+PASS 8 command(suite.Transcript(text: "Mitra, Naku java explain chey.", score: 0.74564797, language: "en", prefixScore: 0.9877955)) review
+PASS 9 command(suite.Transcript(text: "Mitra, Em chesthunnav.", score: 0.8555652, language: "en", prefixScore: 0.9837232)) 
+PASS 10 ignored(suite.Transcript(text: "Good morning. Good morning.", score: 0.8376124, language: "en", prefixScore: 0.0)) 
+PASS 11 ignored(suite.Transcript(text: "Open VARTS app.", score: 0.6433117, language: "en", prefixScore: 0.0)) review
+PASS 12 ignored(suite.Transcript(text: "Safari open chey.", score: 0.8970252, language: "en", prefixScore: 0.0)) 
+PASS 13 ignored(suite.Transcript(text: "Can we meet tomorrow?", score: 0.96529186, language: "en", prefixScore: 0.0)) 
+PASS 14 ignored(suite.Transcript(text: "cheppu, em Kavali?", score: 0.68191665, language: "en", prefixScore: 0.0)) review
+PASS 15 command(suite.Transcript(text: "Open Calendar.", score: 0.87112135, language: "en", prefixScore: 0.0)) 
+PASS all 16 audio fixtures
+Phase Mic off
+Reading 44.1 kHz fixture 0 wake
+Phase Processing
+Phase Wake word detected
+Phase Mic off
+Phase Speaking
+Phase Mic off
+Reading 44.1 kHz fixture 2 command
+Phase Processing
+Phase Mic off
+Phase Processing
+Phase Executing action
+Phase Mic off
+Phase Speaking
+Phase Mic off
+Reading 44.1 kHz fixture 1 wake
+Phase Processing
+Phase Wake word detected
+Phase Mic off
+Phase Speaking
+Phase Mic off
+Reading 44.1 kHz fixture 3 command
+Phase Processing
+Phase Mic off
+Phase Processing
+Phase Executing action
+Phase Mic off
+Phase Speaking
+Phase Mic off
+["Open WhatsApp.", "Opened WhatsApp · PID 4219", "Safari open chey.", "Opened Safari · PID 4168"] 
+PASS resumed wake mode after actual speech callbacks
+PASS two consecutive voice workflows from files
+PASS mute clears pending input and background state
+Phase Processing
+Phase Mic off
+PASS mute invalidates in-flight recognition
+Version 27.3.1 (Build 26C91) • Apple Silicon • Apple M4
+16 GiB RAM • 5.1 GiB free + reclaimable estimate • 210 GiB disk free
+Qwen2.5 Coder 1.5B 3.83 seconds Mitra, naaku Java loops explain chey. Java loops are structures that allow you to repeat a block of code multiple times. They are used to perform repetitive tasks, such as iterating over a collection or performing a calculation a certain number of times. Here's a simple example of a for loop in Java:
+
+```java
+for (int i = 0; i < 5; i++) {
+    System.out.println("Hello, World!");
+}
+```
+
+When you run this code, it will print "Hello, World!" to the console five times. The loop starts with `int i = 0`, which initializes the loop counter. The condition `i < 5` checks if the loop counter is less than 5. If the condition is true, the loop body is executed. After the loop body is executed, the loop counter is incremented by 1 using `i++`. This process repeats until the condition becomes false, at which point the loop terminates.
+
+To predict the output of this code, I would say: "The loop will print 'Hello, World!' five times."
+Proposed ["Unsupported action"]
+Qwen3 4B 5.04 seconds Mitra, naaku Java loops explain chey.  
+Loop ante oka pani malli malli cheyadam. Condition nijam ayinantha varaku = while the condition holds. Enni saarlu = how many times.  
+```java
+int i = 0;  
+while (i < 3) {  
+    System.out.println(i);  
+    i++;  
+}
+```
+Predict the output.
+PASS loop structure present
+PASS complete Java code fence with print call
+Proposed ["Open Safari", "Open project"]
+Controller: 221
+PASS local controller answer
+PASS cancel generation
+Hey Mitra => Hey Mitra. en 0.906323 0.306 s
+PASS wake phrase
+Mitra => Mitra. Mitra. en 0.9527411 0.145 s
+PASS wake phrase
+Stop Mitra => Stop Mitra. en 0.96948177 0.138 s
+PASS stop phrase
+Good morning => Good morning. en 0.8833933 0.137 s
+PASS negative control
+Mixed => Mitra, React and TypeScript error in T en 0.71660894 0.676 s
+PASS mixed phrase or review
+Rishi • Hey Mitra. • 
+en 0.404  He-mitra.
+Rishi • Hey Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.906  Hey Mitra.
+Rishi • Mitra. • 
+en 0.691  Mitra Mitra
+Rishi • Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.953  Mitra. Mitra.
+Rishi • Stop, Mitra. • 
+en 0.546  Stop, Mitra.
+Rishi • Stop, Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.969  Stop Mitra.
+Samantha • Hey Mitra. • 
+en 0.508  Hey, Mitra.
+Samantha • Hey Mitra. • Hey Mitra. Mitra. Stop Mitra.
+en 0.973  Hey Mitra.
+Rishi • Good morning. • 
+en 0.719  Good morning.
+Rishi • Good morning. • Hey Mitra. Mitra. Stop Mitra.
+en 0.883  Good morning.
+Rishi • Open Safari. • 
+en 0.909  Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open
+Rishi • Open Safari. • Hey Mitra. Mitra. Stop Mitra.
+en 0.927  Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open Safari Open
+Rishi • Mitra, open VS Code. • 
+en 0.627  Mitra, open versus code.
+Rishi • Mitra, open VS Code. • Hey Mitra. Mitra. Stop Mitra.
+en 0.578  Open vs. Code.
+en 0.757  Mithra, Open VS Code
+
+real	0m0.652s
+user	0m0.103s
+sys	0m0.114s
+en 0.757  Mithra, Open VS Code
+
+real	0m0.461s
+user	0m0.102s
+sys	0m0.115s
+Rishi • Mitra, naaku Java loops explain chey. • 
+en 0.576  Mitra, Naku Java Loops explain G.
+Rishi • Mitra, naaku Java loops explain chey. • Hey Mitra. Mitra. Stop Mitra.
+en 0.684  Mitra. Naku Java Loops explain G.
+en 0.567  Mitra, Naku Java Loops explain chi
+
+real	0m0.677s
+user	0m0.108s
+sys	0m0.117s
+en 0.567  Mitra, Naku Java Loops explain chi
+
+real	0m0.468s
+user	0m0.103s
+sys	0m0.115s
+Rishi • Mitra, Safari open chey. • 
+en 0.642  Mitra Safari Open G.
+Rishi • Mitra, Safari open chey. • Hey Mitra. Mitra. Stop Mitra.
+en 0.619  Safari OpenG.
+ms 0.667  Mitra Safari OpenG
+
+real	0m0.665s
+user	0m0.104s
+sys	0m0.126s
+en 0.618  Mitra Safari OpenG
+
+real	0m0.454s
+user	0m0.102s
+sys	0m0.115s
+Rishi • Mitra, React and TypeScript error enti? • 
+en 0.578  Mitra, react and TypeScript error in T.
+Rishi • Mitra, React and TypeScript error enti? • Hey Mitra. Mitra. Stop Mitra.
+en 0.661  Mitra. Re-act and TypeScript error in T.
+en 0.717  Mitra, React and TypeScript error in T
+
+real	0m0.931s
+user	0m0.128s
+sys	0m0.188s
+en 0.717  Mitra, React and TypeScript error in T
+
+real	0m0.616s
+user	0m0.133s
+sys	0m0.168s

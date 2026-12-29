@@ -1,0 +1,56 @@
+Rishi • Mitra, open VS Code. • 
+en 0.627  Mitra, open versus code.
+Rishi • Mitra, open VS Code. • Hey Mitra. Mitra. Stop Mitra.
+en 0.578  Open vs. Code.
+en 0.757  Mithra, Open VS Code
+
+real	0m0.692s
+user	0m0.102s
+sys	0m0.116s
+en 0.757  Mithra, Open VS Code
+
+real	0m0.475s
+user	0m0.102s
+sys	0m0.119s
+Rishi • Mitra, naaku Java loops explain chey. • 
+en 0.576  Mitra, Naku Java Loops explain G.
+Rishi • Mitra, naaku Java loops explain chey. • Hey Mitra. Mitra. Stop Mitra.
+en 0.684  Mitra. Naku Java Loops explain G.
+en 0.567  Mitra, Naku Java Loops explain chi
+
+real	0m0.708s
+user	0m0.105s
+sys	0m0.115s
+en 0.567  Mitra, Naku Java Loops explain chi
+
+real	0m0.491s
+user	0m0.104s
+sys	0m0.115s
+Rishi • Mitra, Safari open chey. • 
+en 0.642  Mitra Safari Open G.
+Rishi • Mitra, Safari open chey. • Hey Mitra. Mitra. Stop Mitra.
+en 0.619  Safari OpenG.
+ms 0.667  Mitra Safari OpenG
+
+real	0m0.624s
+user	0m0.098s
+sys	0m0.109s
+en 0.618  Mitra Safari OpenG
+
+real	0m0.441s
+user	0m0.097s
+sys	0m0.112s
+Rishi • Mitra, React and TypeScript error enti? • 
+en 0.578  Mitra, react and TypeScript error in T.
+Rishi • Mitra, React and TypeScript error enti? • Hey Mitra. Mitra. Stop Mitra.
+en 0.661  Mitra. Re-act and TypeScript error in T.
+en 0.717  Mitra, React and TypeScript error in T
+
+real	0m0.669s
+user	0m0.107s
+sys	0m0.112s
+en 0.717  Mitra, React and TypeScript error in T
+
+real	0m0.464s
+user	0m0.103s
+sys	0m0.113s

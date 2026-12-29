@@ -1,0 +1,10 @@
+Hey Mitra => Hey Mitra. en 0.906323 0.304 s
+PASS wake phrase
+Mitra => Mitra. Mitra. en 0.9527411 0.131 s
+PASS wake phrase
+Stop Mitra => Stop Mitra. en 0.96948177 0.125 s
+PASS stop phrase
+Good morning => Good morning. en 0.8833933 0.122 s
+PASS negative control
+Mixed => Mitra, React and TypeScript error in T en 0.71660894 0.747 s
+PASS mixed phrase or review

@@ -1,0 +1,32 @@
+File:           build/lesson.aiff
+File type ID:   AIFC
+Num Tracks:     1
+----
+Data format:     1 ch,  22050 Hz, lpcm (0x0000000E) 16-bit big-endian signed integer
+                no channel layout.
+estimated duration: 9.819229 sec
+audio bytes: 433028
+audio packets: 216514
+bit rate: 352800 bits per second
+packet size upper bound: 2
+maximum packet size: 2
+audio data file offset: 4096
+optimized
+source bit depth: I16
+----
+File:           build/telugu.aiff
+File type ID:   AIFC
+Num Tracks:     1
+----
+Data format:     1 ch,  22050 Hz, lpcm (0x0000000E) 16-bit big-endian signed integer
+                no channel layout.
+estimated duration: 2.747800 sec
+audio bytes: 121178
+audio packets: 60589
+bit rate: 352800 bits per second
+packet size upper bound: 2
+maximum packet size: 2
+audio data file offset: 4096
+optimized
+source bit depth: I16
+----
