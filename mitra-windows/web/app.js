@@ -1,5 +1,5 @@
 /**
- * MITRA 6 for Windows — Frontend Cockpit Application
+ * MITRA 6 for Windows — Obsidian Aerospace/Horology Cockpit Application
  */
 import { MitraCrystalRenderer } from "/crystal3d.js";
 import { MitraVoice } from "/voice.js";
@@ -17,44 +17,74 @@ const PAGES = [
 const LANGUAGES = ["Match me", "English", "Telugu + English", "Telugu"];
 const MODES = ["Automatic", "Friend", "Teacher", "Mentor", "Care", "Professional", "Jarvis"];
 const TOPICS = ["Java", "Java loops", "Python", "Swift", "Arrays", "Git"];
+const GFX_PROFILES = ["cinematic", "ultra", "balanced", "eco"];
+
+// Safe storage wrapper (WebView2 html= / about:blank opaque origins throw SecurityError on localStorage)
+const _memStore = {};
+function storageGet(key, fallback = null) {
+  try {
+    const v = window.localStorage.getItem(key);
+    return v === null ? fallback : v;
+  } catch {
+    return Object.prototype.hasOwnProperty.call(_memStore, key) ? _memStore[key] : fallback;
+  }
+}
+function storageSet(key, value) {
+  _memStore[key] = String(value);
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {}
+}
+
+function getQueryParam(name) {
+  try {
+    return new URLSearchParams(window.location.search || "").get(name);
+  } catch {
+    return null;
+  }
+}
 
 const ui = {
   page: "home",
-  navOpen: false,
-  drawer: null, // null | 'activity' | 'instruments'
+  navOpen: window.innerWidth > 640,
   typing: false,
+  holdingTalk: false,
   immersive: false,
-  mini: new URLSearchParams(location.search).get("mode") === "mini",
+  mini: getQueryParam("mode") === "mini",
+  activePreset: "orbit",
   showVoiceDiag: false,
   workspaceFilter: "",
   memoryFilter: "",
-  editingNoteId: null,
   selectedTopic: "Java loops",
   fps: 0,
+  frameMs: 0,
   telemetry: null,
   permissions: null,
   apps: [],
   sapiVoices: [],
   gfx: loadGfxSettings(),
-  accent: localStorage.getItem("mitra_accent") || "cyan",
+  accent: storageGet("mitra_accent", "cyan"),
   resultVisibleUntil: 0,
 };
 
 function loadGfxSettings() {
-  const sysReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || false;
-  const saved = JSON.parse(localStorage.getItem("mitra_gfx") || "{}");
+  const sysReduced = (() => {
+    try { return window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || false; } catch { return false; }
+  })();
+  let saved = {};
+  try { saved = JSON.parse(storageGet("mitra_gfx", "{}") || "{}"); } catch { saved = {}; }
   return {
-    quality: saved.quality || "ultra",
+    quality: saved.quality || "cinematic",
     animationIntensity: saved.animationIntensity ?? 0.85,
     particleDensity: saved.particleDensity ?? 0.85,
-    glowStrength: saved.glowStrength ?? 0.85,
+    glowStrength: saved.glowStrength ?? 0.88,
     voiceSensitivity: saved.voiceSensitivity ?? 1.0,
     reduceMotion: saved.reduceMotion ?? sysReduced,
     highContrast: saved.highContrast ?? false,
   };
 }
 function saveGfxSettings() {
-  localStorage.setItem("mitra_gfx", JSON.stringify(ui.gfx));
+  storageSet("mitra_gfx", JSON.stringify(ui.gfx));
   applyGfxToRenderers();
 }
 
@@ -67,13 +97,26 @@ let state = {
   undoMovesCount: 0, hasCodeRestore: false,
   language: "Match me", mode: "Automatic",
   directApps: true, autoOpen: true, useNotes: true,
-  useOllama: false, ollamaModel: "", ollama: { available: false, models: [] },
+  useOllama: false, ollamaModel: "", llmProvider: "ollama", cloudModel: "",
+  apiKeys: { available: false, gemini: false, openai: false },
+  voiceEngine: { enabled: false, live: false, phase: "off", modelSize: "tiny", language: "auto", ttsBackend: "sapi", level: 0 },
+  tasks: [],
+  ollama: { available: false, models: [] },
   context: { recentContext: [] }, notes: [], projects: [], aliases: [],
   audit: [], learningRecords: [], reminders: [],
 };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function cardHeaderHtml(title, badgeText, badgeClass = "") {
+  return `
+    <div class="card-header">
+      <span class="card-title-wrap"><span class="accent-bar"></span><span>${esc(title)}</span></span>
+      ${badgeText !== undefined && badgeText !== null ? `<span class="card-badge ${badgeClass}">${esc(badgeText)}</span>` : ""}
+    </div>
+  `;
+}
 
 function showToast(msg) {
   const el = $("toast");
@@ -83,7 +126,42 @@ function showToast(msg) {
   showToast._t = setTimeout(() => el.classList.add("hidden"), 4000);
 }
 
+const isNativeShell = () => Boolean(window.pywebview?.api);
+
 async function api(path, body = null) {
+  if (isNativeShell()) {
+    const bridge = window.pywebview.api;
+    if (path === "/api/health") return bridge.get_health();
+    if (path === "/api/state") return bridge.get_state();
+    if (path === "/api/telemetry") return bridge.get_telemetry();
+    if (path === "/api/permissions") return bridge.get_permissions();
+    if (path === "/api/apps") return bridge.get_apps();
+    if (path === "/api/voices") return bridge.get_voices();
+    if (path === "/api/export") return bridge.get_export();
+    if (path === "/api/command") return bridge.command(body.text, body.source || "typed");
+    if (path === "/api/stop") return bridge.stop();
+    if (path === "/api/approve") return bridge.approve(Boolean(body.approved), body.edits || {});
+    if (path === "/api/clear") return bridge.clear();
+    if (path === "/api/select-file") return bridge.select_file(body.path || null);
+    if (path === "/api/pick-folder") return bridge.pick_folder();
+    if (path === "/api/preference") return bridge.set_preference(body.key, body.value);
+    if (path === "/api/notes") return bridge.save_note(body.text, body.id ?? null);
+    if (path === "/api/notes/delete") return bridge.delete_note(body.id);
+    if (path === "/api/projects") return bridge.save_project(body.alias, body.path);
+    if (path === "/api/projects/delete") return bridge.delete_project(body.id);
+    if (path === "/api/aliases") return bridge.save_alias(body.phrase, body.command);
+    if (path === "/api/aliases/delete") return bridge.delete_alias(body.id);
+    if (path === "/api/audit/clear") return bridge.clear_audit();
+    if (path === "/api/reminders/delete") return bridge.delete_reminder(body.id);
+    if (path === "/api/tasks") return bridge.enqueue_task(body.title, body.goal, body.scheduleCron || "");
+    if (path === "/api/tasks/action") return bridge.task_action(body.id, body.action);
+    if (path === "/api/secrets") return bridge.set_api_key(body.provider, body.apiKey);
+    if (path === "/api/native-voice/toggle") return bridge.toggle_native_voice(Boolean(body.enabled));
+    if (path === "/api/native-voice/option") return bridge.set_voice_option(body.key, body.value);
+    if (path === "/api/ollama/refresh") return bridge.refresh_ollama();
+    if (path === "/api/startup") return bridge.set_startup(Boolean(body.enabled));
+    if (path === "/api/speak") return bridge.speak(body.text, body.voice || "", body.rate || 0);
+  }
   const opts = body !== null
     ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
     : { method: "GET" };
@@ -103,37 +181,62 @@ async function sendCommand(text, source = "typed") {
   }
 }
 
+// Live HH:MM Digital Clock
+function updateClock() {
+  const el = $("topClock");
+  if (!el) return;
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  el.textContent = `${hh}:${mm}`;
+}
+updateClock();
+setInterval(updateClock, 15000);
+
 // Voice Controller
 const voice = new MitraVoice({
   onChange: () => {
     syncCrystalState();
     renderHeaderAndDock();
+    if (ui.page === "home") renderSystemCoreCard();
     if (ui.page === "settings" && ui.showVoiceDiag) renderSettings();
   },
   onWake: () => {
     mainCrystal?.triggerWakePulse();
     miniCrystal?.triggerWakePulse();
   },
+  onNotice: (msg) => showToast(msg),
   onCommand: (text) => sendCommand(text, "voice"),
 });
 
-// 3D Crystal Renderers
-const mainCrystal = new MitraCrystalRenderer($("crystalCanvas"), {
-  onFps: (fps) => {
+// 3D Crystal Renderers (isolated in try/catch so graphics failures never block cockpit UI)
+function createSafeCrystal(canvasId, opts) {
+  const canvas = $(canvasId);
+  if (!canvas || typeof MitraCrystalRenderer !== "function") return null;
+  try {
+    return new MitraCrystalRenderer(canvas, opts);
+  } catch (err) {
+    console.warn(`MITRA WebGL2 init skipped for #${canvasId}:`, err);
+    return null;
+  }
+}
+
+const mainCrystal = createSafeCrystal("crystalCanvas", {
+  onStats: ({ fps, frameMs }) => {
     ui.fps = fps;
-    if (ui.drawer === "instruments" && ui.page === "home") renderDrawer();
+    ui.frameMs = frameMs;
+    if (ui.page === "home") updateTelemetryReadout();
   },
   onTapCore: () => {
     if (!state.review && !state.running) voice.manual();
   },
 });
-const miniCrystal = new MitraCrystalRenderer($("miniCrystalCanvas"), {
+const miniCrystal = createSafeCrystal("miniCrystalCanvas", {
   mini: true,
   onTapCore: () => voice.manual(),
 });
 
 function applyGfxToRenderers() {
-  document.body.classList.toggle("high-contrast", ui.gfx.highContrast);
   document.body.className = `theme-dark accent-${ui.accent}` + (ui.gfx.highContrast ? " high-contrast" : "");
   for (const r of [mainCrystal, miniCrystal]) {
     if (!r || r.failed) continue;
@@ -151,6 +254,7 @@ function resolveVisualState() {
   if (state.running) return state.activeStepIndex > 0 ? "executing" : "processing";
   if (voice.phase === "error") return "error";
   if (voice.phase === "speaking") return "speaking";
+  if (voice.phase === "processing" || voice.phase === "loading") return "processing";
   if (voice.phase === "detected") return "wakeDetected";
   if (voice.phase === "command" || voice.phase === "followUp") return "recording";
   if (voice.phase === "wake") return "wakeListening";
@@ -170,33 +274,39 @@ function syncCrystalState() {
   const statusEl = $("miniStatus");
   if (statusEl) {
     statusEl.textContent = state.running
-      ? (state.currentStage || "Working…")
-      : (voice.partial || (voice.phase !== "off" ? voice.statusLabel : (state.lastVerifiedEvent || "Ready")));
+      ? (state.currentStage || "WORKING").toUpperCase()
+      : (voice.partial || (voice.phase !== "off" ? voice.statusLabel : (state.lastVerifiedEvent || "READY"))).toUpperCase();
   }
 }
 
-// Continuous audio meter sync into crystal
+// Continuous audio meter sync into crystal & horizontal voice capsule
 function meterLoop() {
   requestAnimationFrame(meterLoop);
-  const lvl = voice.speaking ? (0.35 + 0.30 * Math.abs(Math.sin(performance.now() * 0.012))) : voice.level;
+  const now = performance.now();
+  const lvl = voice.speaking ? (0.35 + 0.30 * Math.abs(Math.sin(now * 0.012))) : voice.level;
   for (const r of [mainCrystal, miniCrystal]) {
     if (!r || r.failed) continue;
     r.micLevel = lvl;
     for (let i = 0; i < 24; i++) {
       r.levels[i] = voice.speaking
-        ? Math.max(0.08, 0.55 * Math.abs(Math.sin(performance.now() * 0.01 + i * 0.6)))
+        ? Math.max(0.08, 0.55 * Math.abs(Math.sin(now * 0.01 + i * 0.6)))
         : voice.levels[i];
     }
   }
   const bars = document.querySelectorAll("#dockMeter span");
-  bars.forEach((b, i) => {
-    const v = voice.speaking ? Math.abs(Math.sin(performance.now() * 0.012 + i * 0.5)) * 0.85 : (voice.levels[i % 24] || 0);
-    b.style.height = `${Math.round(4 + v * 26)}px`;
-  });
+  if (bars.length) {
+    const active = voice.live || voice.speaking;
+    bars.forEach((b, i) => {
+      const v = voice.speaking
+        ? Math.abs(Math.sin(now * 0.012 + i * 0.45)) * 0.85
+        : (active ? (voice.levels[i % 24] || 0) : 0.06 + 0.04 * Math.abs(Math.sin(now * 0.002 + i * 0.5)));
+      b.style.height = `${Math.round(3 + v * 22)}px`;
+    });
+  }
 }
 meterLoop();
 
-// PrecisionField ambient spiral canvas (ported from Optics.swift)
+// PrecisionField ambient star/dot halo behind crystal
 function drawPrecisionField() {
   const c = $("precisionField");
   if (!c) return;
@@ -206,53 +316,57 @@ function drawPrecisionField() {
   c.width = w * dpr; c.height = h * dpr;
   const ctx = c.getContext("2d");
   ctx.scale(dpr, dpr);
-  const footer = 168;
-  const stage = Math.min(h - footer, w * 0.78);
-  const r = Math.max(40, stage * 0.447);
-  const cx = w / 2, cy = (h - footer) / 2;
+  const r = Math.max(40, Math.min(w, h) * 0.43);
+  const cx = w / 2, cy = h / 2;
 
-  const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2.1);
-  bg.addColorStop(0, "#04386e");
-  bg.addColorStop(0.32, "#051f40");
-  bg.addColorStop(0.68, "#051126");
-  bg.addColorStop(1, ui.gfx.highContrast ? "#02050d" : "#040a18");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
+  ctx.clearRect(0, 0, w, h);
   ctx.save();
   ctx.translate(cx, cy);
-  const alphaBoost = ui.gfx.highContrast ? 0.46 : 0.29;
-  for (let i = 1; i <= 420; i++) {
+
+  // Subtle concentric calibration arcs
+  ctx.strokeStyle = "rgba(82, 229, 255, 0.06)";
+  ctx.lineWidth = 1;
+  for (const mult of [0.85, 1.06, 1.24]) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r * mult, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Fibonacci dot field
+  const alphaBoost = ui.gfx.highContrast ? 0.42 : 0.28;
+  for (let i = 1; i <= 260; i++) {
     const ang = i * 2.39996;
-    const d = r * (0.76 + (i % 47) / 31);
-    const x = Math.cos(ang) * d * 1.23;
-    const y = Math.sin(ang) * d * 0.73;
-    const sz = i % 13 === 0 ? 1.65 : 0.95;
-    ctx.fillStyle = `rgba(121,232,255,${alphaBoost * (i % 11) / 11})`;
+    const d = r * (0.68 + (i % 43) / 36);
+    const x = Math.cos(ang) * d * 1.18;
+    const y = Math.sin(ang) * d * 0.86;
+    const sz = i % 13 === 0 ? 1.45 : 0.9;
+    ctx.fillStyle = `rgba(82, 229, 255, ${alphaBoost * (i % 11) / 11})`;
     ctx.beginPath();
     ctx.arc(x, y, sz, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.scale(1, 0.049);
-  const hz = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.92);
-  hz.addColorStop(0, "rgba(121,232,255,0.22)");
-  hz.addColorStop(0.45, "rgba(121,232,255,0.06)");
-  hz.addColorStop(1, "rgba(121,232,255,0)");
+
+  // Horizon optical gleam
+  ctx.scale(1, 0.045);
+  const hz = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.75);
+  hz.addColorStop(0, "rgba(82, 229, 255, 0.16)");
+  hz.addColorStop(0.5, "rgba(82, 229, 255, 0.04)");
+  hz.addColorStop(1, "rgba(82, 229, 255, 0)");
   ctx.fillStyle = hz;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 1.92, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 1.75, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
-window.addEventListener("resize", drawPrecisionField);
+window.addEventListener("resize", () => { if (ui.page === "home") drawPrecisionField(); });
 
-// Navigation & Shell
+// Navigation Rail
 function renderNavRail() {
   const rail = $("navRail");
-  rail.classList.toggle("hidden", !ui.navOpen || ui.immersive);
+  rail.classList.toggle("collapsed", !ui.navOpen || ui.immersive);
   rail.innerHTML = PAGES.filter((p) => p.id !== "settings").map((p) => `
-    <button class="icon-btn ${ui.page === p.id ? "selected" : ""}" data-page="${p.id}" title="${p.label}">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${p.icon}</svg>
+    <button class="icon-btn ${ui.page === p.id ? "selected" : ""}" data-page="${p.id}" title="${p.label}" aria-label="${p.label}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">${p.icon}</svg>
     </button>
   `).join("");
   rail.querySelectorAll("button").forEach((b) => {
@@ -273,7 +387,7 @@ function navigate(pageId) {
   $("btnSettingsTop").classList.toggle("selected", pageId === "settings");
   renderNavRail();
   if (pageId === "home") {
-    drawPrecisionField();
+    requestAnimationFrame(drawPrecisionField);
     renderHome();
   } else if (pageId === "assistant") renderAssistant();
   else if (pageId === "workspace") renderWorkspace();
@@ -288,16 +402,29 @@ function updateModeClasses() {
   $("miniShell").classList.toggle("hidden", !ui.mini);
   $("commandBar").classList.toggle("hidden", ui.immersive);
   $("immersiveBar").classList.toggle("hidden", !ui.immersive);
-  if (ui.immersive) $("navRail").classList.add("hidden");
+  const grid = document.querySelector(".cockpit-grid");
+  if (grid) grid.classList.toggle("immersive", ui.immersive);
+  renderNavRail();
 }
 
 function renderHeaderAndDock() {
+  // Engine status pill
+  const engineText = state.running ? (state.currentStage || "WORKING").toUpperCase() : "READY";
+  $("enginePillText").textContent = engineText;
+
+  // ON DEVICE / OLLAMA badge
+  const isOllama = Boolean(state.useOllama);
+  $("modeBadge").classList.toggle("ollama-on", isOllama);
+  $("modeBadgeText").textContent = isOllama ? "OLLAMA" : "ON DEVICE";
+
+  // Wake switch
   const sw = $("btnWakeSwitch");
   sw.classList.toggle("live", voice.live);
   $("wakeSwitchText").textContent = voice.live && voice.phase !== "wake"
     ? "Microphone on"
     : (voice.background ? "Wake listening" : "Microphone off");
 
+  // Issue banner
   const issueBanner = $("issueBanner");
   if (voice.issue && ui.page !== "home") {
     issueBanner.classList.remove("hidden");
@@ -306,134 +433,254 @@ function renderHeaderAndDock() {
     issueBanner.classList.add("hidden");
   }
 
-  renderHome();
+  renderHomeDockAndHud();
+}
+
+function parseAuditEntry(text) {
+  const raw = String(text || "").trim();
+  // Format from backend: "2026-12-29 10:22:15  OK  Wake response — hi"
+  const m = raw.match(/^\d{4}-\d{2}-\d{2}\s+(\d{2}:\d{2})(?::\d{2})?\s+(OK|ERR)\s+(.+)$/);
+  if (m) {
+    return { time: m[1], ok: m[2] === "OK", label: m[3].trim() };
+  }
+  return { time: "--:--", ok: !raw.includes("ERR"), label: raw };
+}
+
+function renderSystemCoreCard() {
+  const el = $("cardSystemCore");
+  if (!el) return;
+  const micState = voice.phase === "loading"
+    ? "Starting"
+    : (voice.phase === "processing"
+      ? "Transcribing"
+      : (voice.live
+        ? (voice.phase === "command" || voice.phase === "followUp" ? "Listening" : (voice.background ? "Wake ready" : "Active"))
+        : (voice.permission === "denied" ? "Denied" : "Off")));
+  const isOllama = Boolean(state.useOllama);
+  const opText = isOllama ? (state.ollamaModel || "Ollama") : "Local only";
+  el.innerHTML = `
+    ${cardHeaderHtml("SYSTEM CORE", isOllama ? "OLLAMA" : "LOCAL", isOllama ? "green" : "active")}
+    <div class="kv-list">
+      <div class="kv-row"><span class="kv-key">Engine Status</span><span class="kv-val cyan">${esc(state.running ? (state.currentStage || "Running") : "Ready")}</span></div>
+      <div class="kv-row"><span class="kv-key">Language</span><span class="kv-val">${esc(state.language)}</span></div>
+      <div class="kv-row"><span class="kv-key">Microphone</span><span class="kv-val ${voice.live ? "green" : (voice.permission === "denied" ? "amber" : "")}">${esc(micState)}</span></div>
+      <div class="kv-row"><span class="kv-key">Operation</span><span class="kv-val cyan" title="${esc(opText)}">${esc(opText)}</span></div>
+    </div>
+  `;
+}
+
+function renderMissionCard() {
+  const el = $("cardMission");
+  if (!el) return;
+  const badge = state.running ? "RUNNING" : "STANDBY";
+  const req = state.activeMissionQuery || "No active request";
+  const stage = state.running ? (state.currentStage || "Processing") : (Date.now() < ui.resultVisibleUntil ? (state.lastRunFailed ? "Stopped" : "Verified") : "Idle");
+  el.innerHTML = `
+    ${cardHeaderHtml("MISSION", badge, state.running ? "active" : "")}
+    <div class="mission-query">${esc(req)}</div>
+    <div class="kv-row">
+      <span class="kv-key">Task Stage</span>
+      <span class="kv-val ${state.running ? "cyan" : (state.lastRunFailed && Date.now() < ui.resultVisibleUntil ? "amber" : "")}">${esc(stage)}</span>
+    </div>
+  `;
+}
+
+function renderRecentOpsCard() {
+  const el = $("cardRecentOps");
+  if (!el) return;
+  const entries = (state.audit || []).slice(0, 5);
+  const rows = entries.length
+    ? entries.map((a) => {
+        const p = parseAuditEntry(a.text);
+        return `
+          <div class="op-item">
+            <span class="op-dot ${p.ok ? "" : "err"}"></span>
+            <div class="op-content">
+              <div class="op-title" title="${esc(p.label)}">${esc(p.label)}</div>
+              <div class="op-meta">${p.ok ? "Verified" : "Stopped"} · ${esc(p.time)}</div>
+            </div>
+          </div>
+        `;
+      }).join("")
+    : `<span class="muted">No recent operations logged.</span>`;
+  el.innerHTML = `
+    ${cardHeaderHtml("RECENT OPERATIONS", String(state.audit?.length || 0))}
+    <div class="card-body-scroll">${rows}</div>
+  `;
+}
+
+function svgRing(label, valueText, fraction, strokeColor) {
+  const r = 26;
+  const c = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(fraction) ? fraction : 0));
+  const offset = c * (1 - clamped);
+  return `
+    <div class="ring-gauge">
+      <div class="ring-svg-wrap">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle class="ring-track" cx="32" cy="32" r="${r}" />
+          <circle class="ring-prog" cx="32" cy="32" r="${r}"
+                  stroke="${strokeColor}"
+                  stroke-dasharray="${c.toFixed(1)}"
+                  stroke-dashoffset="${offset.toFixed(1)}" />
+        </svg>
+        <div class="ring-val">${esc(valueText)}</div>
+      </div>
+      <span class="ring-label">${esc(label)}</span>
+    </div>
+  `;
+}
+
+function renderTelemetryCard() {
+  const el = $("cardTelemetry");
+  if (!el) return;
+  const t = ui.telemetry || {};
+  const cpuPct = Number(t.processCPUPercent ?? 0);
+  const memUsed = Number(t.systemUsedGiB ?? 0);
+  const memTotal = Math.max(1, Number(t.systemTotalGiB ?? 1));
+  const batt = t.batteryPercent;
+  const battText = batt !== null && batt !== undefined ? `${Math.round(batt)}%` : "AC";
+  const battFrac = batt !== null && batt !== undefined ? batt / 100 : 1;
+  const memText = `${Math.round(memUsed)}G`;
+  const gfxStr = `${ui.fps || "—"} FPS · ${ui.frameMs || "—"} ms`;
+  const appMem = t.processMemoryMB !== undefined ? `${t.processMemoryMB} MB` : "—";
+
+  el.innerHTML = `
+    ${cardHeaderHtml("TELEMETRY", ui.gfx.quality.toUpperCase(), "active")}
+    <div class="ring-gauges">
+      ${svgRing("CPU", `${Math.round(cpuPct)}%`, cpuPct / 100, cpuPct > 60 ? "#ffbe72" : "#52e5ff")}
+      ${svgRing("MEMORY", memText, memUsed / memTotal, "#347cff")}
+      ${svgRing("BATTERY", battText, battFrac, "#3ee8b5")}
+    </div>
+    <div class="kv-list">
+      <div class="kv-row"><span class="kv-key">Graphics</span><span class="kv-val" id="telGfxVal">${esc(gfxStr)}</span></div>
+      <div class="kv-row"><span class="kv-key">App Memory</span><span class="kv-val">${esc(appMem)}</span></div>
+    </div>
+  `;
+}
+
+function updateTelemetryReadout() {
+  const g = $("telGfxVal");
+  if (g) g.textContent = `${ui.fps || "—"} FPS · ${ui.frameMs || "—"} ms`;
+}
+
+function renderActiveTaskCard() {
+  const el = $("cardActiveTask");
+  if (!el) return;
+  const steps = state.activePlan?.steps || [];
+  const active = Boolean(state.running && steps.length);
+  const badge = active ? "ACTIVE" : "READY";
+  let body = `<span class="muted">No active multi-step plan queued.</span>`;
+  if (steps.length) {
+    const pct = Math.round((state.progressFraction || 0) * 100);
+    const list = steps.slice(0, 6).map((s, i) => {
+      const done = !state.running && !state.lastRunFailed ? true : i < state.activeStepIndex;
+      const cur = state.running && i === state.activeStepIndex;
+      const icon = done ? "✓" : (cur ? "◉" : "○");
+      const cls = done ? "green-text" : (cur ? "cyan-text" : "muted");
+      return `<div class="step-row"><span class="step-icon ${cls}">${icon}</span><span class="step-title" title="${esc(s.title)}">${esc(s.title)}</span></div>`;
+    }).join("");
+    body = `
+      <div class="plan-progress"><span style="width:${pct}%"></span></div>
+      <div>${list}</div>
+    `;
+  }
+  el.innerHTML = `
+    ${cardHeaderHtml("ACTIVE TASK", badge, active ? "active" : "")}
+    ${body}
+  `;
+}
+
+function renderContextCard() {
+  const el = $("cardContext");
+  if (!el) return;
+  const ctx = state.context || {};
+  const studyTopic = (state.learningRecords && state.learningRecords.length)
+    ? state.learningRecords[0].topic
+    : (ctx.activeLessonTopic || "Unset");
+  el.innerHTML = `
+    ${cardHeaderHtml("CONTEXT", (state.mode || "AUTOMATIC").toUpperCase())}
+    <div class="kv-list">
+      <div class="kv-row"><span class="kv-key">Active App</span><span class="kv-val" title="${esc(ctx.frontmostExternalApp || "MITRA")}">${esc(ctx.frontmostExternalApp || "MITRA")}</span></div>
+      <div class="kv-row"><span class="kv-key">Last Opened</span><span class="kv-val" title="${esc(ctx.lastOpenedApp || "None")}">${esc(ctx.lastOpenedApp || "None")}</span></div>
+      <div class="kv-row"><span class="kv-key">Project</span><span class="kv-val" title="${esc(state.project || "")}">${esc(state.projectName || "Unset")}</span></div>
+      <div class="kv-row"><span class="kv-key">Study Topic</span><span class="kv-val cyan">${esc(studyTopic)}</span></div>
+    </div>
+  `;
+}
+
+function renderHomeDockAndHud() {
+  if (ui.page !== "home") return;
+  let prompt = "Ready";
+  if (voice.partial) prompt = voice.partial;
+  else if (voice.speaking) prompt = state.turns.filter((t) => t.author !== "You").slice(-1)[0]?.text.split("\n")[0] || "Speaking…";
+  else if (state.review) prompt = state.review.title;
+  else if (state.running) prompt = state.activeMissionQuery || state.currentStage || "Processing…";
+  else if (voice.phase === "error") prompt = voice.issue || "Microphone issue";
+  else if (voice.phase === "loading") prompt = voice.partial || "Starting microphone…";
+  else if (voice.phase === "processing") prompt = voice.partial || "Transcribing…";
+  else if (voice.phase === "command") prompt = "Listening…";
+  else if (voice.phase === "followUp") prompt = voice.remaining !== null ? `Listening · ${voice.remaining}s` : "What’s next?";
+  else if (Date.now() < ui.resultVisibleUntil && state.lastVerifiedEvent) prompt = state.lastRunFailed ? state.lastError : state.lastVerifiedEvent;
+  else if (voice.phase === "wake") prompt = "Standby · Say “Hey Mitra”";
+
+  $("homePrompt").textContent = prompt.length > 52 ? prompt.slice(0, 50) + "…" : prompt;
+  $("homePrompt").style.color = voice.phase === "error" ? "var(--amber)" : "var(--text)";
+  $("homeSubprompt").textContent = `${state.mode} · ${state.language}`;
+
+  // Mic button state
+  const micBtn = $("btnDockMic");
+  if (micBtn) {
+    micBtn.classList.toggle("live", voice.live || voice.speaking);
+  }
+
+  // Dock center: inline command input OR horizontal audio meter capsule
+  const dock = $("dockCenter");
+  if (ui.typing) {
+    if (!$("dockTypeInput")) {
+      dock.innerHTML = `<input id="dockTypeInput" class="dock-input" type="text" placeholder="Type a command (e.g. Open Chrome, Explain Java)…" /><button id="dockSendBtn" class="btn btn-primary btn-small">Send</button>`;
+      const inp = $("dockTypeInput");
+      inp.focus();
+      inp.onkeydown = (e) => {
+        if (e.key === "Enter") { sendCommand(inp.value); inp.value = ""; ui.typing = false; renderHomeDockAndHud(); }
+        if (e.key === "Escape") { ui.typing = false; renderHomeDockAndHud(); }
+      };
+      $("dockSendBtn").onclick = () => { sendCommand(inp.value); inp.value = ""; ui.typing = false; renderHomeDockAndHud(); };
+    }
+  } else {
+    const labelText = voice.phase === "processing"
+      ? "PROCESSING"
+      : (voice.phase === "loading"
+        ? "STARTING"
+        : (voice.live
+          ? (voice.phase === "command" || voice.phase === "followUp" ? "LISTENING" : (voice.speaking ? "SPEAKING" : (voice.phase === "wake" ? "WAKE READY" : "MIC ON")))
+          : "MIC OFF"));
+    const bars = Array.from({ length: 24 }, () => `<span></span>`).join("");
+    dock.innerHTML = `
+      <span class="dock-status-label ${voice.live || voice.speaking ? "live" : ""}">
+        <span class="live-dot ${voice.live || voice.speaking ? "" : "muted"}"></span>${esc(labelText)}
+      </span>
+      <div id="dockMeter" class="meter-bars ${voice.live || voice.speaking ? "live" : ""}" title="Audio level">${bars}</div>
+      ${state.running ? `<button id="btnDockStop" class="dock-pill-btn" title="Stop active workflow">Stop</button>` : ""}
+    `;
+    $("btnDockStop")?.addEventListener("click", () => { voice.stop(); api("/api/stop", {}); });
+  }
+
+  // Camera preset buttons active highlight
+  document.querySelectorAll(".preset-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.preset === ui.activePreset);
+  });
 }
 
 function renderHome() {
   if (ui.page !== "home") return;
-  let prompt = "Start a conversation";
-  let sub = "Click the crystal to speak once, or press Enable Microphone.";
-  if (voice.partial) { prompt = voice.partial; sub = "Listening…"; }
-  else if (voice.speaking) { prompt = state.turns.filter((t) => t.author !== "You").slice(-1)[0]?.text.split("\n")[0] || "Speaking…"; sub = "Speaking locally"; }
-  else if (state.review) { prompt = state.review.title; sub = "Review the confirmation dialog on screen."; }
-  else if (state.running) { prompt = state.activeMissionQuery; sub = state.currentStage || "Processing…"; }
-  else if (voice.phase === "error") { prompt = voice.issue; sub = "Check microphone permission or type a command."; }
-  else if (voice.phase === "command") { prompt = "I’m listening."; sub = "Say a command in English or Telugu + English."; }
-  else if (voice.phase === "followUp") { prompt = "What’s next?"; sub = voice.remaining !== null ? `Listening for ${voice.remaining}s` : "Say continue, quiz me, or a new command."; }
-  else if (Date.now() < ui.resultVisibleUntil && state.lastVerifiedEvent) { prompt = state.lastRunFailed ? state.lastError : state.lastVerifiedEvent; sub = state.lastRunFailed ? "Action stopped" : "Verified"; }
-  else if (voice.phase === "wake") { prompt = "Ready when you are."; sub = `Say “Hey Mitra” or “Mitra” · ${voice.supported ? "Web Speech ready" : "Keyboard ready"}`; }
-
-  $("homePrompt").textContent = prompt.length > 110 ? prompt.slice(0, 108) + "…" : prompt;
-  $("homePrompt").style.color = voice.phase === "error" ? "var(--amber)" : "var(--text)";
-  $("homeSubprompt").textContent = sub;
-
-  const dock = $("dockCenter");
-  if (ui.typing) {
-    if (!$("dockTypeInput")) {
-      dock.innerHTML = `<input id="dockTypeInput" class="dock-input" type="text" placeholder="Type a command (e.g. Open Chrome)…" /><button id="dockSendBtn" class="btn btn-primary btn-small">Send</button>`;
-      const inp = $("dockTypeInput");
-      inp.focus();
-      inp.onkeydown = (e) => {
-        if (e.key === "Enter") { sendCommand(inp.value); inp.value = ""; ui.typing = false; renderHome(); }
-        if (e.key === "Escape") { ui.typing = false; renderHome(); }
-      };
-      $("dockSendBtn").onclick = () => { sendCommand(inp.value); inp.value = ""; ui.typing = false; renderHome(); };
-    }
-  } else if (!voice.live || voice.phase === "error" || (!voice.background && voice.phase === "off")) {
-    const label = voice.phase === "error" ? "Retry Microphone" : "Enable Microphone";
-    dock.innerHTML = `<button id="btnEnableMic" class="primary-pill">🎙 ${label}</button>`;
-    $("btnEnableMic").onclick = () => voice.enable();
-  } else {
-    const bars = Array.from({ length: 14 }, () => `<span></span>`).join("");
-    dock.innerHTML = `
-      <button id="btnDockMic" class="icon-btn ${voice.phase === "command" ? "selected" : ""}" title="Listen now">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-      </button>
-      <div id="dockMeter" class="meter-bars" title="Hold to talk">${bars}</div>
-      ${voice.phase !== "wake" || state.running ? `<button id="btnDockStop" class="icon-btn" title="Stop">■</button>` : ""}
-    `;
-    $("btnDockMic").onclick = () => voice.manual();
-    const meter = $("dockMeter");
-    meter.onpointerdown = () => voice.beginPushToTalk();
-    meter.onpointerup = () => voice.finishPushToTalk();
-    const stopBtn = $("btnDockStop");
-    if (stopBtn) stopBtn.onclick = () => { voice.stop(); api("/api/stop", {}); };
-  }
-
-  renderDrawer();
-}
-
-function renderScale(title, valText, frac) {
-  const ticks = Array.from({ length: 28 }, (_, i) => {
-    const on = i < Math.round(28 * Math.min(1, Math.max(0, frac)));
-    return `<span class="meter-tick ${i % 5 === 0 ? "tall" : ""} ${on ? "on" : ""}"></span>`;
-  }).join("");
-  return `<div><div class="drawer-metric"><span class="k">${esc(title)}</span><strong>${esc(valText)}</strong></div><div class="meter-bar-row" style="margin-top:5px">${ticks}</div></div>`;
-}
-
-function renderDrawer() {
-  const el = $("sideDrawer");
-  const showMission = state.running || (Date.now() < ui.resultVisibleUntil && state.lastVerifiedEvent);
-  if (!showMission && !ui.drawer) {
-    el.classList.add("hidden");
-    return;
-  }
-  el.classList.remove("hidden");
-  $("btnActivity").classList.toggle("selected", ui.drawer === "activity");
-  $("btnInstruments").classList.toggle("selected", ui.drawer === "instruments");
-
-  if (showMission) {
-    const steps = (state.activePlan?.steps || []).map((s, i) => {
-      const done = i < Math.round(state.progressFraction * (state.activePlan?.steps.length || 1));
-      return `<div class="drawer-metric"><span style="color:${done ? "var(--green)" : "var(--text)"}">${done ? "✓" : (i === state.activeStepIndex && state.running ? "◉" : "○")} ${esc(s.title)}</span></div>`;
-    }).join("");
-    el.innerHTML = `
-      <div class="row-between"><span class="eyebrow">${state.running ? esc(state.currentStage || "WORKING") : (state.lastRunFailed ? "ACTION STOPPED" : "COMPLETED")}</span></div>
-      <strong>${esc(state.activeMissionQuery || state.lastVerifiedEvent)}</strong>
-      ${steps}
-      ${!state.running ? `<p class="muted" style="margin:0">${esc(state.lastRunFailed ? state.lastError : state.lastVerifiedEvent)}</p>` : ""}
-    `;
-    return;
-  }
-
-  if (ui.drawer === "instruments") {
-    const t = ui.telemetry || {};
-    const sysFrac = (t.systemUsedGiB || 0) / Math.max(1, t.systemTotalGiB || 1);
-    el.innerHTML = `
-      <span class="eyebrow">INSTRUMENTS</span>
-      <div class="row-between" style="align-items:baseline;gap:10px">
-        <div style="flex-shrink:0"><span style="font-size:28px;font-weight:500">${ui.fps || "—"}</span> <span class="muted">FPS</span></div>
-        <span class="mono v-trunc" title="${esc(t.gpuName || "WebGL2")}">${esc(t.gpuName || "WebGL2")}</span>
-      </div>
-      <div class="divider"></div>
-      ${renderScale("MITRA CPU", `${t.processCPUPercent ?? 0}%`, (t.processCPUPercent || 0) / 100)}
-      ${renderScale("System RAM", `${t.systemUsedGiB ?? 0} GB`, sysFrac)}
-      ${t.batteryPercent !== null && t.batteryPercent !== undefined ? renderScale("Battery", `${t.batteryPercent}%`, t.batteryPercent / 100) : ""}
-      <div class="divider"></div>
-      <div class="drawer-metric"><span class="k">Active window</span><span class="v-trunc" title="${esc(state.context?.frontmostExternalApp || "MITRA")}">${esc(state.context?.frontmostExternalApp || "MITRA")}</span></div>
-      <div class="drawer-metric"><span class="k">App RAM</span><span>${t.processMemoryMB ?? 0} MB</span></div>
-      <div class="drawer-metric"><span class="k">Power</span><span>${esc(t.powerSourceLabel || "AC")}</span></div>
-      <div class="drawer-metric"><span class="k">Project</span><span>${esc(state.projectName || "None")}</span></div>
-    `;
-  } else {
-    const items = (state.context?.recentContext || []).slice(0, 6).map((c) => `
-      <div class="drawer-metric"><span style="color:${c.status === "error" ? "var(--amber)" : "var(--green)"}">${c.status === "error" ? "!" : "✓"}</span><span style="flex:1">${esc(c.target || c.intent)}</span></div>
-    `).join("") || `<span class="muted">No recent actions</span>`;
-    el.innerHTML = `
-      <strong style="font-size:14px">🛡 On this PC</strong>
-      <div class="muted" style="line-height:1.6">
-        MITRA Core · Local<br/>
-        Microphone · ${voice.live ? "Active" : "Off"}<br/>
-        Voice · ${voice.spoken ? "Enabled" : "Muted"}<br/>
-        Language · ${esc(state.language)}
-      </div>
-      <div class="divider"></div>
-      <span class="eyebrow">RECENT ACTIVITY</span>
-      ${items}
-      <button id="btnViewActivity" class="btn btn-secondary btn-small">View activity</button>
-    `;
-    $("btnViewActivity").onclick = () => navigate("automation");
-  }
+  renderSystemCoreCard();
+  renderMissionCard();
+  renderRecentOpsCard();
+  renderTelemetryCard();
+  renderActiveTaskCard();
+  renderContextCard();
+  renderHomeDockAndHud();
 }
 
 // Rich text formatting with ```code``` blocks
@@ -476,7 +723,7 @@ function renderAssistant() {
     : `<div class="empty-state">
          <h2>What would you like to do?</h2>
          <div class="row">
-           <button class="pill starter" data-cmd="Open Chrome">Open Chrome</button>
+           <button class="pill starter" data-cmd="Open Edge">Open Edge</button>
            <button class="pill starter" data-cmd="Open WhatsApp">Open WhatsApp</button>
            <button class="pill starter" data-cmd="Naaku Java explain chey">Learn Java (Telugu+EN)</button>
            <button class="pill starter" data-cmd="Open Downloads">Open Downloads</button>
@@ -488,7 +735,7 @@ function renderAssistant() {
       <div><h1>Conversation</h1><p>English and Telugu + English · Local MITRA Core on Windows</p></div>
       <div class="row">
         ${state.turns.length ? `<button id="btnClearChat" class="btn btn-secondary">New conversation</button>` : ""}
-        <button id="btnBackFocus" class="btn btn-secondary">Focus view</button>
+        <button id="btnBackFocus" class="btn btn-secondary">Cockpit</button>
       </div>
     </div>
     ${body}
@@ -511,7 +758,7 @@ function renderWorkspace() {
   el.innerHTML = `<div class="page-inner">
     <div class="page-header"><h1>Workspace</h1><p>Project files, folder automation, and safe git operations</p></div>
     <div class="panel ${state.project ? "highlighted" : ""}">
-      <div class="panel-head"><span class="panel-title">Project Workspace</span><span class="badge">${state.project ? "ACTIVE" : "NONE"}</span></div>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Project Workspace</span><span class="badge">${state.project ? "ACTIVE" : "NONE"}</span></div>
       <div class="row-between">
         <span class="mono" style="word-break:break-all">${esc(state.project || "Choose a trusted local project folder.")}</span>
         <div class="row">
@@ -531,7 +778,7 @@ function renderWorkspace() {
     </div>
     ${state.project ? `
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Recently Modified Files</span><span class="badge">${filtered.length} FILES</span></div>
+        <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Recently Modified Files</span><span class="badge">${filtered.length} FILES</span></div>
         <input id="wsFilter" class="text-input" placeholder="Filter project files…" value="${esc(ui.workspaceFilter)}" />
         <div style="max-height:320px;overflow-y:auto">
           ${filtered.slice(0, 60).map((f) => `<button class="file-item ${state.selectedFile === f.path ? "selected" : ""}" data-path="${esc(f.path)}"><span>${esc(f.rel)}</span></button>`).join("") || `<p class="muted">No matching source files.</p>`}
@@ -539,7 +786,7 @@ function renderWorkspace() {
       </div>
     ` : ""}
     <div class="panel">
-      <span class="panel-title">Downloads & Folder Operations</span>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Downloads & Folder Operations</span></div>
       <div class="row">
         <button class="btn btn-secondary" data-cmd="Organize Downloads">Organize Downloads…</button>
         <button class="btn btn-secondary" data-cmd="Undo moves" ${state.undoMovesCount ? "" : "disabled"}>Undo ${state.undoMovesCount} Move Batch(es)</button>
@@ -576,21 +823,54 @@ function renderAutomation() {
   const el = $("pageAutomation");
   const p = ui.permissions || {};
   const stages = (state.allStages || []).map((s) => `<span class="stage-pill ${state.currentStage === s ? "active" : ""}">${esc(s)}</span>`).join("");
+  const tasksHtml = (state.tasks || []).map((t) => {
+    const bCls = t.status === "completed" ? "green" : (t.status === "running" || t.status === "queued" ? "active" : (t.status === "waiting_approval" || t.status === "paused" ? "amber" : "red"));
+    return `
+      <div class="task-card-row">
+        <div class="row-between">
+          <strong>#${t.id} ${esc(t.title)}</strong>
+          <span class="badge ${bCls}">${esc(t.status.replace("_", " ").toUpperCase())}</span>
+        </div>
+        <div class="mono">${esc(t.goal)}${t.scheduleCron ? ` · cron: ${esc(t.scheduleCron)}` : ""}</div>
+        ${t.resultSummary ? `<div class="muted">${esc(t.resultSummary)}</div>` : ""}
+        <div class="row">
+          ${t.status === "running" || t.status === "queued" ? `<button class="btn btn-secondary btn-small" data-task-act="pause" data-tid="${t.id}">Pause</button>` : ""}
+          ${t.status === "paused" ? `<button class="btn btn-secondary btn-small" data-task-act="resume" data-tid="${t.id}">Resume</button>` : ""}
+          ${t.status === "failed" ? `<button class="btn btn-secondary btn-small" data-task-act="retry" data-tid="${t.id}">Retry</button>` : ""}
+          ${t.status === "running" || t.status === "queued" || t.status === "waiting_approval" ? `<button class="btn btn-danger btn-small" data-task-act="cancel" data-tid="${t.id}">Cancel</button>` : ""}
+          <button class="btn btn-danger btn-small" data-task-act="delete" data-tid="${t.id}">Delete</button>
+        </div>
+      </div>
+    `;
+  }).join("") || `<span class="muted">No autonomous tasks queued yet. Assign a multi-step goal above.</span>`;
+
   el.innerHTML = `<div class="page-inner">
-    <div class="page-header"><h1>Automation</h1><p>Review requests, Windows readiness, app registry, and action history</p></div>
+    <div class="page-header"><h1>Automation</h1><p>Autonomous task queue, Windows readiness, app registry, and action history</p></div>
+    <div class="panel highlighted">
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Autonomous Task Queue</span><span class="badge">${(state.tasks || []).length} TASKS</span></div>
+      <div class="row">
+        <input id="taskTitleIn" class="text-input grow" placeholder="Task title (e.g. Laptop Comparison)" />
+        <input id="taskCronIn" class="text-input" style="width:150px" placeholder="Cron (optional)" title="5-field cron, e.g. 0 9 * * *" />
+      </div>
+      <div class="row">
+        <input id="taskGoalIn" class="text-input grow" placeholder="Goal (e.g. Research top 5 AI laptops, write Desktop/laptops.md)" />
+        <button id="btnAssignTask" class="btn btn-primary">Queue Task</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto">${tasksHtml}</div>
+    </div>
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Execution Pipeline</span><span class="badge">${state.running ? "ACTIVE" : "READY"}</span></div>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Execution Pipeline</span><span class="badge">${state.running ? "ACTIVE" : "READY"}</span></div>
       <div class="stage-strip">${stages}</div>
     </div>
     <div class="panel">
-      <span class="panel-title">Windows Readiness</span>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Windows Readiness</span></div>
       <div class="list-row"><span>Windows.Media.Ocr (Screen Text)</span><span class="badge ${p.windowsOcr ? "green" : "amber"}">${p.windowsOcr ? "READY" : "CHECK"}</span></div>
       <div class="list-row"><span>Desktop Automation (ctypes / Explorer)</span><span class="badge ${p.desktopAutomation ? "green" : "amber"}">${p.desktopAutomation ? "READY" : "UNAVAILABLE"}</span></div>
       <div class="list-row"><span>Reminders</span><span class="badge green">${esc(p.reminders || "Local SQLite + Toast")}</span></div>
       <div class="list-row"><span>Microphone (Browser Web Speech)</span><span class="badge">${voice.live ? "ACTIVE" : "BROWSER-MANAGED"}</span></div>
     </div>
     <div class="panel">
-      <span class="panel-title">Application Registry & Direct Launch</span>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Application Registry & Direct Launch</span></div>
       <label class="toggle-row"><span>Open listed apps without asking</span><input id="chkDirectApps" type="checkbox" ${state.directApps ? "checked" : ""} /></label>
       <label class="toggle-row"><span>Open standard folders without asking</span><input id="chkAutoOpen" type="checkbox" ${state.autoOpen ? "checked" : ""} /></label>
       <div class="app-grid">
@@ -603,7 +883,7 @@ function renderAutomation() {
       </div>
     </div>
     <div class="panel">
-      <span class="panel-title">Explicit Approval Tools</span>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Explicit Approval Tools</span></div>
       <div class="row">
         <button class="btn btn-secondary" data-cmd="What is visible on my screen?">Read Screen Text…</button>
         <button class="btn btn-secondary" data-cmd="Take a screenshot">Take Screenshot…</button>
@@ -611,7 +891,7 @@ function renderAutomation() {
       </div>
     </div>
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Action History</span><button id="btnClearAudit" class="btn btn-danger btn-small">Clear</button></div>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Action History</span><button id="btnClearAudit" class="btn btn-danger btn-small">Clear</button></div>
       <div style="max-height:260px;overflow-y:auto">
         ${(state.audit || []).slice(0, 35).map((a) => `<div class="mono" style="padding:3px 0">${esc(a.text)}</div>`).join("") || `<p class="muted">No actions recorded yet.</p>`}
       </div>
@@ -619,6 +899,17 @@ function renderAutomation() {
   </div>`;
   $("chkDirectApps").onchange = (e) => api("/api/preference", { key: "direct_apps", value: e.target.checked ? "1" : "0" });
   $("chkAutoOpen").onchange = (e) => api("/api/preference", { key: "auto_open", value: e.target.checked ? "1" : "0" });
+  $("btnAssignTask").onclick = async () => {
+    const title = $("taskTitleIn").value.trim() || $("taskGoalIn").value.trim().slice(0, 60);
+    const goal = $("taskGoalIn").value.trim();
+    const cron = $("taskCronIn").value.trim();
+    if (!goal) { showToast("Enter a task goal first."); return; }
+    try {
+      await api("/api/tasks", { title, goal, scheduleCron: cron });
+      $("taskTitleIn").value = ""; $("taskGoalIn").value = ""; $("taskCronIn").value = "";
+    } catch (e) { showToast(e.message); }
+  };
+  el.querySelectorAll("[data-task-act]").forEach((b) => b.onclick = () => api("/api/tasks/action", { id: Number(b.dataset.tid), action: b.dataset.taskAct }));
   $("btnClearAudit").onclick = () => api("/api/audit/clear", {});
   el.querySelectorAll("[data-open-app]").forEach((b) => b.onclick = () => sendCommand(`Open ${b.dataset.openApp}`));
   el.querySelectorAll("[data-cmd]").forEach((b) => b.onclick = () => sendCommand(b.dataset.cmd));
@@ -633,7 +924,7 @@ function renderMemory() {
     <input id="memFilter" class="text-input" placeholder="Search notes, folders, and shortcuts…" value="${esc(ui.memoryFilter)}" />
 
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Saved Project Locations</span><span class="badge">${state.projects.length}</span></div>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Saved Project Locations</span><span class="badge">${state.projects.length}</span></div>
       <div class="row">
         <input id="projAlias" class="text-input grow" placeholder="Alias (e.g. main project)" />
         <input id="projPath" class="text-input grow" placeholder="Path (e.g. Documents/Projects)" />
@@ -641,7 +932,7 @@ function renderMemory() {
       </div>
       ${state.projects.filter((p) => !f || (p.alias + p.path).toLowerCase().includes(f)).map((p) => `
         <div class="list-row">
-          <div><strong style="color:var(--accent)">${esc(p.alias)}</strong><div class="mono">${esc(p.path)}</div></div>
+          <div><strong class="cyan-text">${esc(p.alias)}</strong><div class="mono">${esc(p.path)}</div></div>
           <div class="row">
             <button class="btn btn-secondary btn-small" data-cmd="Open ${esc(p.alias)}">Open</button>
             <button class="btn btn-secondary btn-small" data-active-proj="${esc(p.path)}">Set Active</button>
@@ -652,7 +943,7 @@ function renderMemory() {
     </div>
 
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Custom Command Shortcuts</span><span class="badge">TELUGU / ENGLISH</span></div>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Custom Command Shortcuts</span><span class="badge">TELUGU / ENGLISH</span></div>
       <div class="row">
         <input id="aliasPhrase" class="text-input grow" placeholder="Phrase (e.g. work mode)" />
         <input id="aliasCmd" class="text-input grow" placeholder="Command (e.g. Open VS Code)" />
@@ -664,14 +955,14 @@ function renderMemory() {
     </div>
 
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Reminders</span><span class="badge">${state.reminders.length}</span></div>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Reminders</span><span class="badge">${state.reminders.length}</span></div>
       ${state.reminders.map((r) => `
         <div class="list-row"><span>${r.delivered ? "✓" : "⏰"} ${esc(r.title)} <span class="mono">(${esc(r.dueIso.replace("T", " "))})</span></span><button class="btn btn-danger btn-small" data-del-rem="${r.id}">Delete</button></div>
       `).join("") || `<span class="muted">No reminders scheduled.</span>`}
     </div>
 
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Notes & Preferences</span><a class="btn btn-secondary btn-small" href="/api/export" download="mitra-memory.json" style="text-decoration:none;display:inline-flex;align-items:center">Export JSON</a></div>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Notes & Preferences</span><a class="btn btn-secondary btn-small" href="/api/export" download="mitra-memory.json" style="text-decoration:none;display:inline-flex;align-items:center">Export JSON</a></div>
       <div class="row">
         <input id="noteInput" class="text-input grow" placeholder="Add a non-sensitive preference or study goal…" />
         <button id="btnSaveNote" class="btn btn-primary">Save Note</button>
@@ -707,7 +998,7 @@ function renderLearning() {
   el.innerHTML = `<div class="page-inner">
     <div class="page-header"><h1>Learning</h1><p>Offline coding curriculum in English and Telugu + English</p></div>
     <div class="panel">
-      <span class="panel-title">Choose a topic</span>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Choose a Topic</span></div>
       <div class="row">${TOPICS.map((t) => `<button class="pill ${ui.selectedTopic.toLowerCase() === t.toLowerCase() ? "active" : ""}" data-topic="${t}">${t}</button>`).join("")}</div>
       <div class="row">
         <button id="btnStartLesson" class="btn btn-primary">Start Lesson</button>
@@ -717,7 +1008,7 @@ function renderLearning() {
     </div>
     ${lastStudy ? `${renderTurnCard(lastStudy)}<div class="row"><button class="btn btn-secondary" data-cmd="Continue">Continue Lesson</button><button class="btn btn-secondary" data-cmd="Quiz me">Quiz Me</button></div>` : ""}
     <div class="panel">
-      <span class="panel-title">Learning Progress</span>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Learning Progress</span></div>
       ${(state.learningRecords || []).map((l) => `
         <div class="list-row"><span>${esc(l.topic)} · Step ${l.stepIndex + 1}</span><button class="btn btn-secondary btn-small" data-cmd="Explain ${esc(l.topic)}">Continue</button></div>
       `).join("") || `<span class="muted">Start a lesson above to track progress locally in SQLite.</span>`}
@@ -733,10 +1024,15 @@ function renderLearning() {
 // SETTINGS PAGE
 async function refreshSettingsData() {
   try {
-    const [tel, perms, voices] = await Promise.all([api("/api/telemetry"), api("/api/permissions"), api("/api/voices")]);
+    const devPromise = isNativeShell() && window.pywebview?.api?.voice_list_devices
+      ? window.pywebview.api.voice_list_devices().catch(() => ({ devices: [], selected: "auto" }))
+      : fetch("/api/voice/devices").then((r) => r.json()).catch(() => ({ devices: [], selected: "auto" }));
+    const [tel, perms, voices, devs] = await Promise.all([api("/api/telemetry"), api("/api/permissions"), api("/api/voices"), devPromise]);
     ui.telemetry = tel;
     ui.permissions = perms;
     ui.sapiVoices = voices.voices || [];
+    ui.micDevices = devs.devices || [];
+    if (devs.selected !== undefined) voice.selectedDevice = String(devs.selected || "auto");
     if (ui.page === "settings") renderSettings();
   } catch {}
 }
@@ -752,15 +1048,16 @@ function renderSettings() {
     <div class="page-header"><h1>Settings</h1><p>Voice profiles, 3D crystal graphics, optional local Ollama, and Windows hardware diagnostics</p></div>
 
     <div class="panel">
-      <div class="row-between">
-        <span class="panel-title">Voice Diagnostics</span>
+      <div class="panel-head">
+        <span class="panel-title"><span class="accent-bar"></span>Voice Diagnostics</span>
         <button id="btnToggleDiag" class="btn btn-secondary btn-small">${ui.showVoiceDiag ? "Hide" : "Expand"}</button>
       </div>
       ${ui.showVoiceDiag ? `
         <div class="mono" style="line-height:1.8">
-          Engine: ${voice.supported ? "Web Speech API (Chrome/Edge)" : "Unavailable (use Chrome/Edge)"}<br/>
+          Engine: ${esc(voice.engineLabel || (voice.supported ? "Web Speech API (Chrome/Edge)" : "Unavailable"))}<br/>
           Status: ${esc(voice.statusLabel)} · Permission: ${esc(voice.permission)}<br/>
-          Device: ${esc(voice.deviceLabel)} · Audio level: ${Math.round(voice.level * 100)}%<br/>
+          Device: ${esc(voice.deviceLabel)} · Meter: <span id="diagLevel">${Math.round(voice.level * 100)}%</span><br/>
+          Raw RMS: <span id="diagRms">${(voice.rawRms || 0).toFixed(5)}</span> · Peak: <span id="diagPeak">${(voice.peak || 0).toFixed(5)}</span> · Noise floor: <span id="diagNoise">${(voice.noiseFloor || 0).toFixed(5)}</span> · VAD threshold: <span id="diagVad">${(voice.vadThreshold || 0).toFixed(5)}</span><br/>
           Last transcript: ${esc(voice.lastTranscript || "(none)")}<br/>
           Windows SAPI voices: ${ui.sapiVoices.map((v) => esc(v.name)).join(", ") || "loading…"}
         </div>
@@ -768,12 +1065,13 @@ function renderSettings() {
     </div>
 
     <div class="panel">
-      <span class="panel-title">Conversation & Optional Local AI</span>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Conversation, Agent LLM &amp; Secure Keys</span></div>
       <div class="toggle-row"><span>Reply language</span><select id="selLang">${LANGUAGES.map((l) => `<option ${state.language === l ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="toggle-row"><span>Personality style</span><select id="selMode">${MODES.map((m) => `<option ${state.mode === m ? "selected" : ""}>${m}</option>`).join("")}</select></div>
       <div class="divider"></div>
+      <div class="toggle-row"><span>Agent LLM Provider</span><select id="selProvider"><option value="ollama" ${state.llmProvider === "ollama" ? "selected" : ""}>Local Ollama (Default)</option><option value="gemini" ${state.llmProvider === "gemini" ? "selected" : ""}>Gemini (Credential Manager)</option><option value="openai" ${state.llmProvider === "openai" ? "selected" : ""}>OpenAI (Credential Manager)</option></select></div>
       <div class="row-between">
-        <span style="font-size:13.5px">Local Ollama status</span>
+        <span style="font-size:13px">Local Ollama status</span>
         <span class="badge ${ol.available ? "green" : "amber"}">${ol.available ? `DETECTED · ${ol.models.length} MODEL(S)` : "NOT RUNNING"}</span>
       </div>
       <label class="toggle-row">
@@ -781,10 +1079,26 @@ function renderSettings() {
         <input id="chkOllama" type="checkbox" ${state.useOllama ? "checked" : ""} />
       </label>
       ${ol.models?.length ? `<div class="toggle-row"><span>Ollama model</span><select id="selOllamaModel">${ol.models.map((m) => `<option ${state.ollamaModel === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></div>` : `<span class="muted">Start Ollama locally to enable optional LLM answers (MITRA Core stays deterministic by default).</span>`}
+      <div class="divider"></div>
+      <div class="row">
+        <span class="muted">Cloud API Keys (Windows Credential Manager, never SQLite):</span>
+        <span class="badge ${state.apiKeys?.gemini ? "green" : ""}">Gemini: ${state.apiKeys?.gemini ? "SET" : "UNSET"}</span>
+        <span class="badge ${state.apiKeys?.openai ? "green" : ""}">OpenAI: ${state.apiKeys?.openai ? "SET" : "UNSET"}</span>
+      </div>
+      <div class="row">
+        <select id="selKeyProv"><option value="gemini">Gemini</option><option value="openai">OpenAI</option></select>
+        <input id="keyInput" type="password" class="text-input grow" placeholder="Paste API key (empty clears key)" />
+        <button id="btnSaveKey" class="btn btn-secondary btn-small">Save Key</button>
+      </div>
     </div>
 
     <div class="panel">
-      <span class="panel-title">Voice Synthesis & Listening</span>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Voice Synthesis &amp; Offline Native Voice</span></div>
+      <div class="toggle-row"><span>Microphone Input</span><select id="selMicDevice">${(ui.micDevices?.length ? ui.micDevices : [{ id: "auto", label: "Auto (best live microphone)" }]).map((d) => `<option value="${esc(d.id)}" ${String(voice.selectedDevice || "auto") === String(d.id) ? "selected" : ""}>${esc(d.label || d.name)}</option>`).join("")}</select></div>
+      <label class="toggle-row"><span>Native offline voice engine (faster-whisper + tray wake word)</span><input id="chkNativeVoice" type="checkbox" ${state.voiceEngine?.enabled ? "checked" : ""} /></label>
+      <div class="toggle-row"><span>Whisper model size</span><select id="selWhisperModel"><option value="auto" ${(state.voiceEngine?.modelSize || "auto") === "auto" ? "selected" : ""}>auto (fastest cached)</option><option value="base.en" ${state.voiceEngine?.modelSize === "base.en" ? "selected" : ""}>base.en (fast English)</option><option value="tiny" ${state.voiceEngine?.modelSize === "tiny" ? "selected" : ""}>tiny (multilingual)</option><option value="base" ${state.voiceEngine?.modelSize === "base" ? "selected" : ""}>base (multilingual)</option><option value="small" ${state.voiceEngine?.modelSize === "small" ? "selected" : ""}>small (multilingual)</option></select></div>
+      <div class="toggle-row"><span>TTS Backend</span><select id="selTts"><option value="sapi" ${state.voiceEngine?.ttsBackend === "sapi" ? "selected" : ""}>Windows SAPI (Offline)</option><option value="edge" ${state.voiceEngine?.ttsBackend === "edge" ? "selected" : ""}>edge-tts Neural</option></select></div>
+      <div class="divider"></div>
       <label class="toggle-row"><span>Speak replies</span><input id="chkSpoken" type="checkbox" ${voice.spoken ? "checked" : ""} /></label>
       <div class="toggle-row"><span>Voice profile</span><select id="selVoice"><option value="">Best Indian English (Auto)</option>${webVoices.map((v) => `<option value="${esc(v.voiceURI)}" ${voice.voiceURI === v.voiceURI ? "selected" : ""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("")}</select></div>
       <div class="toggle-row"><span>Transcription language</span><select id="selRecLang"><option value="en-IN" ${voice.lang === "en-IN" ? "selected" : ""}>English (India)</option><option value="en-US" ${voice.lang === "en-US" ? "selected" : ""}>English (US)</option><option value="te-IN" ${voice.lang === "te-IN" ? "selected" : ""}>Telugu (India)</option></select></div>
@@ -794,9 +1108,9 @@ function renderSettings() {
     </div>
 
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Graphics, 3D Crystal & Performance</span><span class="badge">${esc(ui.gfx.quality.toUpperCase())}</span></div>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Graphics, 3D Crystal & Performance</span><span class="badge">${esc(ui.gfx.quality.toUpperCase())}</span></div>
       <div class="row">
-        ${["ultra", "balanced", "eco"].map((q) => `<button class="pill ${ui.gfx.quality === q ? "active" : ""}" data-gfx="${q}">${q.toUpperCase()}</button>`).join("")}
+        ${GFX_PROFILES.map((q) => `<button class="pill ${ui.gfx.quality === q ? "active" : ""}" data-gfx="${q}">${q.toUpperCase()}</button>`).join("")}
       </div>
       <label class="slider-row"><span>Animation intensity · ${Math.round(ui.gfx.animationIntensity * 100)}%</span><input id="rngAnim" type="range" min="0.2" max="1" step="0.05" value="${ui.gfx.animationIntensity}" /></label>
       <label class="slider-row"><span>Particle density · ${Math.round(ui.gfx.particleDensity * 100)}%</span><input id="rngPart" type="range" min="0.2" max="1" step="0.05" value="${ui.gfx.particleDensity}" /></label>
@@ -807,8 +1121,8 @@ function renderSettings() {
     </div>
 
     <div class="panel">
-      <span class="panel-title">Appearance & Windows Hardware</span>
-      <div class="toggle-row"><span>Accent color</span><select id="selAccent"><option value="cyan" ${ui.accent === "cyan" ? "selected" : ""}>Cyan / Indigo</option><option value="teal" ${ui.accent === "teal" ? "selected" : ""}>Teal</option><option value="rose" ${ui.accent === "rose" ? "selected" : ""}>Rose</option></select></div>
+      <div class="panel-head"><span class="panel-title"><span class="accent-bar"></span>Appearance & Windows Hardware</span></div>
+      <div class="toggle-row"><span>Accent color</span><select id="selAccent"><option value="cyan" ${ui.accent === "cyan" ? "selected" : ""}>Ice Cyan</option><option value="teal" ${ui.accent === "teal" ? "selected" : ""}>Teal</option><option value="rose" ${ui.accent === "rose" ? "selected" : ""}>Rose</option></select></div>
       <pre class="mono" style="margin:0;white-space:pre-wrap">${esc(t.report || "Loading hardware report…")}</pre>
       <div class="row">
         <button id="btnRefreshHW" class="btn btn-secondary">Refresh status</button>
@@ -820,11 +1134,39 @@ function renderSettings() {
   $("btnToggleDiag").onclick = () => { ui.showVoiceDiag = !ui.showVoiceDiag; renderSettings(); };
   $("selLang").onchange = (e) => api("/api/preference", { key: "preferred_language", value: e.target.value });
   $("selMode").onchange = (e) => api("/api/preference", { key: "personality_mode", value: e.target.value });
+  $("selProvider").onchange = (e) => api("/api/preference", { key: "llm_provider", value: e.target.value });
+  $("btnSaveKey").onclick = async () => {
+    try {
+      await api("/api/secrets", { provider: $("selKeyProv").value, apiKey: $("keyInput").value });
+      $("keyInput").value = "";
+      showToast("API key updated in Windows Credential Manager.");
+    } catch (e) { showToast(e.message); }
+  };
+  $("selMicDevice")?.addEventListener("change", async (e) => {
+    const devId = e.target.value;
+    try {
+      const snap = isNativeShell() && window.pywebview?.api?.voice_set_device
+        ? await window.pywebview.api.voice_set_device(devId)
+        : await api("/api/voice/device", { deviceId: devId });
+      voice.applyNativeState(snap);
+      showToast("Microphone input updated.");
+    } catch (err) { showToast(err.message); }
+  });
+  $("chkNativeVoice").onchange = (e) => api("/api/native-voice/toggle", { enabled: e.target.checked }).catch((err) => showToast(err.message));
+  $("selWhisperModel").onchange = (e) => api("/api/native-voice/option", { key: "model_size", value: e.target.value });
+  $("selTts").onchange = (e) => api("/api/native-voice/option", { key: "tts_backend", value: e.target.value });
   $("chkOllama").onchange = (e) => api("/api/preference", { key: "use_ollama", value: e.target.checked ? "1" : "0" });
   $("selOllamaModel")?.addEventListener("change", (e) => api("/api/preference", { key: "ollama_model", value: e.target.value }));
-  $("chkSpoken").onchange = (e) => { voice.spoken = e.target.checked; if (!e.target.checked) voice.interruptSpeech(); };
+  $("chkSpoken").onchange = (e) => {
+    voice.spoken = e.target.checked;
+    if (isNativeShell()) api("/api/native-voice/option", { key: "spoken", value: e.target.checked ? "1" : "0" }).catch(() => {});
+    if (!e.target.checked) voice.interruptSpeech();
+  };
   $("selVoice").onchange = (e) => { voice.voiceURI = e.target.value; };
-  $("selRecLang").onchange = (e) => { voice.lang = e.target.value; };
+  $("selRecLang").onchange = (e) => {
+    voice.lang = e.target.value;
+    if (isNativeShell()) api("/api/native-voice/option", { key: "language", value: e.target.value }).catch(() => {});
+  };
   $("rngRate").oninput = (e) => { voice.rate = parseFloat(e.target.value); };
   $("chkCont").onchange = (e) => { voice.continuous = e.target.checked; };
   $("btnTestVoice").onclick = () => voice.speak("Hey, I am Mitra running locally on Windows.", state.language);
@@ -835,7 +1177,7 @@ function renderSettings() {
   $("rngSens").oninput = (e) => { ui.gfx.voiceSensitivity = parseFloat(e.target.value); saveGfxSettings(); };
   $("chkRM").onchange = (e) => { ui.gfx.reduceMotion = e.target.checked; saveGfxSettings(); };
   $("chkHC").onchange = (e) => { ui.gfx.highContrast = e.target.checked; saveGfxSettings(); };
-  $("selAccent").onchange = (e) => { ui.accent = e.target.value; localStorage.setItem("mitra_accent", ui.accent); applyGfxToRenderers(); };
+  $("selAccent")?.addEventListener("change", (e) => { ui.accent = e.target.value; storageSet("mitra_accent", ui.accent); applyGfxToRenderers(); });
   $("btnRefreshHW").onclick = () => { refreshSettingsData(); api("/api/ollama/refresh", {}); };
   $("btnStartup").onclick = async () => {
     const res = await api("/api/startup", { enabled: !p.startupEnabled });
@@ -866,54 +1208,96 @@ function renderApprovalModal() {
   }
 }
 
-$("btnDecline").onclick = () => api("/api/approve", { approved: false });
-$("btnApprove").onclick = () => {
+function bindClick(id, fn) {
+  const el = $(id);
+  if (el) el.onclick = fn;
+}
+
+bindClick("btnDecline", () => api("/api/approve", { approved: false }));
+bindClick("btnApprove", () => {
   const edits = state.review?.reminder
-    ? { reminderTitle: $("remTitleInput").value, reminderDue: $("remDueInput").value }
+    ? { reminderTitle: $("remTitleInput")?.value || "", reminderDue: $("remDueInput")?.value || "" }
     : {};
   api("/api/approve", { approved: true, edits });
-};
+});
 
-// Global UI bindings
-$("btnNavToggle").onclick = () => { ui.navOpen = !ui.navOpen; renderNavRail(); };
-$("btnLogoHome").onclick = () => navigate("home");
-$("btnSettingsTop").onclick = () => navigate("settings");
-$("btnImmSettings").onclick = () => navigate("settings");
-$("btnMini").onclick = () => { ui.mini = true; ui.immersive = false; updateModeClasses(); };
-$("btnMiniExpand").onclick = () => { ui.mini = false; updateModeClasses(); drawPrecisionField(); };
-$("btnMiniMic").onclick = () => voice.manual();
-$("btnImmersive").onclick = () => { ui.immersive = true; ui.mini = false; navigate("home"); ui.immersive = true; updateModeClasses(); drawPrecisionField(); };
-$("btnExitImmersive").onclick = () => { ui.immersive = false; updateModeClasses(); drawPrecisionField(); };
-$("btnWakeSwitch").onclick = () => (voice.background || voice.live ? voice.mute() : voice.enable());
-$("btnToggleType").onclick = () => { ui.typing = !ui.typing; renderHome(); };
-$("btnActivity").onclick = () => { ui.drawer = ui.drawer === "activity" ? null : "activity"; renderDrawer(); };
-$("btnInstruments").onclick = () => { ui.drawer = ui.drawer === "instruments" ? null : "instruments"; if (ui.drawer === "instruments") refreshTelemetry(); renderDrawer(); };
-$("btnIssueDiag").onclick = () => { ui.showVoiceDiag = true; navigate("settings"); };
+// Global UI bindings (guarded against missing optional elements)
+bindClick("btnNavToggle", () => { ui.navOpen = !ui.navOpen; renderNavRail(); setTimeout(drawPrecisionField, 30); });
+bindClick("btnLogoHome", () => navigate("home"));
+bindClick("btnSettingsTop", () => navigate("settings"));
+bindClick("btnImmSettings", () => navigate("settings"));
+bindClick("btnMini", () => {
+  if (isNativeShell()) window.pywebview.api.win_set_mini_mode(true);
+  ui.mini = true; ui.immersive = false; updateModeClasses();
+});
+bindClick("btnMiniExpand", () => {
+  if (isNativeShell()) window.pywebview.api.win_set_mini_mode(false);
+  ui.mini = false; updateModeClasses(); requestAnimationFrame(drawPrecisionField);
+});
+bindClick("btnMiniMic", () => voice.manual());
+bindClick("btnImmersive", () => { navigate("home"); ui.immersive = true; updateModeClasses(); requestAnimationFrame(drawPrecisionField); });
+bindClick("btnExitImmersive", () => { ui.immersive = false; updateModeClasses(); requestAnimationFrame(drawPrecisionField); });
+bindClick("btnWakeSwitch", () => (voice.background ? voice.mute() : voice.enable()));
+bindClick("btnDockMic", () => voice.manual());
+bindClick("btnToggleType", () => { ui.typing = !ui.typing; renderHomeDockAndHud(); });
+bindClick("btnActivity", () => navigate("automation"));
+bindClick("btnIssueDiag", () => { ui.showVoiceDiag = true; navigate("settings"); });
 
-$("btnQuickMenu").onclick = (e) => { e.stopPropagation(); $("quickMenu").classList.toggle("hidden"); $("cameraMenu").classList.add("hidden"); };
-$("btnCamera").onclick = (e) => { e.stopPropagation(); $("cameraMenu").classList.toggle("hidden"); $("quickMenu").classList.add("hidden"); };
-$("quickMenu").querySelectorAll("button").forEach((b) => b.onclick = () => { $("quickMenu").classList.add("hidden"); sendCommand(b.dataset.cmd); });
-$("cameraMenu").querySelectorAll("button").forEach((b) => b.onclick = () => { $("cameraMenu").classList.add("hidden"); mainCrystal?.setPreset(b.dataset.preset); });
-document.addEventListener("click", () => { $("quickMenu").classList.add("hidden"); $("cameraMenu").classList.add("hidden"); });
+// Hold-to-talk button
+const holdBtn = $("btnHoldTalk");
+if (holdBtn) {
+  holdBtn.addEventListener("pointerdown", () => {
+    ui.holdingTalk = true;
+    holdBtn.classList.add("active");
+    voice.beginPushToTalk();
+  });
+  const endHold = () => {
+    if (!ui.holdingTalk) return;
+    ui.holdingTalk = false;
+    holdBtn.classList.remove("active");
+    voice.finishPushToTalk();
+  };
+  holdBtn.addEventListener("pointerup", endHold);
+  holdBtn.addEventListener("pointerleave", endHold);
+}
 
-$("consoleForm").onsubmit = (e) => {
-  e.preventDefault();
-  const inp = $("consoleInput");
-  if (inp.value.trim()) { sendCommand(inp.value); inp.value = ""; }
-};
-$("consoleMic").onclick = () => voice.manual();
-$("miniForm").onsubmit = (e) => {
-  e.preventDefault();
-  const inp = $("miniInput");
-  if (inp.value.trim()) { sendCommand(inp.value); inp.value = ""; }
-};
+// Quick-Action Strip & Camera Preset Segmented Bar
+document.querySelectorAll("[data-quick-cmd]").forEach((b) => {
+  b.onclick = () => sendCommand(b.dataset.quickCmd);
+});
+document.querySelectorAll(".preset-btn").forEach((b) => {
+  b.onclick = () => {
+    ui.activePreset = b.dataset.preset;
+    mainCrystal?.setPreset(ui.activePreset);
+    document.querySelectorAll(".preset-btn").forEach((p) => p.classList.toggle("active", p === b));
+  };
+});
+
+// Persistent Console & Mini Input
+const consoleForm = $("consoleForm");
+if (consoleForm) {
+  consoleForm.onsubmit = (e) => {
+    e.preventDefault();
+    const inp = $("consoleInput");
+    if (inp && inp.value.trim()) { sendCommand(inp.value); inp.value = ""; }
+  };
+}
+bindClick("consoleMic", () => voice.manual());
+const miniForm = $("miniForm");
+if (miniForm) {
+  miniForm.onsubmit = (e) => {
+    e.preventDefault();
+    const inp = $("miniInput");
+    if (inp && inp.value.trim()) { sendCommand(inp.value); inp.value = ""; }
+  };
+}
 
 // Keyboard Shortcuts (Ctrl+1..7, Ctrl+Alt+M, Escape)
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (state.review) api("/api/approve", { approved: false });
-    else if (ui.immersive) { ui.immersive = false; updateModeClasses(); drawPrecisionField(); }
-    else if (ui.typing) { ui.typing = false; renderHome(); }
+    else if (ui.immersive) { ui.immersive = false; updateModeClasses(); requestAnimationFrame(drawPrecisionField); }
+    else if (ui.typing) { ui.typing = false; renderHomeDockAndHud(); }
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === "m") {
@@ -927,45 +1311,98 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// Live Telemetry polling
+// Live Telemetry polling (drives the 3 SVG ring gauges on Home)
 async function refreshTelemetry() {
   try {
     ui.telemetry = await api("/api/telemetry");
-    if (ui.drawer === "instruments") renderDrawer();
+    if (ui.page === "home") renderTelemetryCard();
   } catch {}
 }
-setInterval(() => { if (!document.hidden && ui.drawer === "instruments") refreshTelemetry(); }, 2500);
+setInterval(() => { if (!document.hidden && ui.page === "home") refreshTelemetry(); }, 2500);
 
-// SSE connection
+// Unified Event Dispatcher (works for both pywebview native bridge & browser SSE dev mode)
+function handleServerEvent(msg) {
+  if (!msg) return;
+  if (msg.type === "voice_level") {
+    voice.applyNativeLevel(msg.level, msg.levels, msg.rawRms, msg.peak);
+    if (ui.page === "settings" && ui.showVoiceDiag) {
+      const dl = $("diagLevel"), dr = $("diagRms"), dp = $("diagPeak"), dn = $("diagNoise"), dv = $("diagVad");
+      if (dl) dl.textContent = `${Math.round(voice.level * 100)}%`;
+      if (dr) dr.textContent = (voice.rawRms || 0).toFixed(5);
+      if (dp) dp.textContent = (voice.peak || 0).toFixed(5);
+      if (dn) dn.textContent = (voice.noiseFloor || 0).toFixed(5);
+      if (dv) dv.textContent = (voice.vadThreshold || 0).toFixed(5);
+    }
+    return;
+  }
+  if (msg.type === "voice_state" && msg.voice) {
+    voice.applyNativeState(msg.voice);
+    return;
+  }
+  if (msg.type === "wake") {
+    mainCrystal?.triggerWakePulse();
+    miniCrystal?.triggerWakePulse();
+    return;
+  }
+  if (msg.type === "set_mini") {
+    ui.mini = Boolean(msg.mini);
+    updateModeClasses();
+    if (!ui.mini) requestAnimationFrame(drawPrecisionField);
+    return;
+  }
+  if (msg.type === "hotkey_listen") {
+    voice.manual();
+    return;
+  }
+  if (msg.state) {
+    const prevRunning = state.running;
+    state = msg.state;
+    if (prevRunning && !state.running) {
+      ui.resultVisibleUntil = Date.now() + 4500;
+      setTimeout(() => { syncCrystalState(); renderHome(); }, 4600);
+    }
+    syncCrystalState();
+    renderApprovalModal();
+    renderHeaderAndDock();
+    if (ui.page === "home") renderHome();
+    else if (ui.page === "assistant") renderAssistant();
+    else if (ui.page === "workspace") renderWorkspace();
+    else if (ui.page === "automation") renderAutomation();
+    else if (ui.page === "memory") renderMemory();
+    else if (ui.page === "learning") renderLearning();
+    else if (ui.page === "settings") renderSettings();
+  }
+  if (msg.type === "speak" && msg.text) {
+    if (!isNativeShell()) voice.speak(msg.text, msg.lang || state.language);
+  }
+  if (msg.type === "navigate" && msg.page) {
+    navigate(msg.page);
+  }
+}
+window.__mitraNativeEvent = handleServerEvent;
+
+let _nativeBound = false;
 function connectEvents() {
+  if (isNativeShell()) {
+    $("nativeWinControls")?.classList.remove("hidden");
+    if (!_nativeBound) {
+      _nativeBound = true;
+      bindClick("btnWinMin", () => window.pywebview.api.win_minimize());
+      bindClick("btnWinMax", () => window.pywebview.api.win_toggle_maximize());
+      bindClick("btnWinClose", () => window.pywebview.api.win_hide_to_tray());
+    }
+    api("/api/state").then((st) => handleServerEvent({ type: "state", state: st })).catch(() => {});
+    if (window.pywebview?.api?.voice_status) {
+      window.pywebview.api.voice_status().then((vs) => voice.applyNativeState(vs)).catch(() => {});
+    }
+    refreshTelemetry();
+    return;
+  }
+  // Only open EventSource when served over http(s) (never on about:blank / file:// opaque origins)
+  if (window.location.protocol !== "http:" && window.location.protocol !== "https:") return;
   const es = new EventSource("/api/events");
   es.onmessage = (ev) => {
-    try {
-      const msg = JSON.parse(ev.data);
-      if (msg.state) {
-        const prevRunning = state.running;
-        state = msg.state;
-        if (prevRunning && !state.running) {
-          ui.resultVisibleUntil = Date.now() + 4500;
-          setTimeout(() => { syncCrystalState(); renderHome(); }, 4600);
-        }
-        syncCrystalState();
-        renderApprovalModal();
-        renderHeaderAndDock();
-        if (ui.page === "assistant") renderAssistant();
-        else if (ui.page === "workspace") renderWorkspace();
-        else if (ui.page === "automation") renderAutomation();
-        else if (ui.page === "memory") renderMemory();
-        else if (ui.page === "learning") renderLearning();
-        else if (ui.page === "settings") renderSettings();
-      }
-      if (msg.type === "speak" && msg.text) {
-        voice.speak(msg.text, msg.lang || state.language);
-      }
-      if (msg.type === "navigate" && msg.page) {
-        navigate(msg.page);
-      }
-    } catch {}
+    try { handleServerEvent(JSON.parse(ev.data)); } catch {}
   };
   es.onerror = () => {
     es.close();
@@ -973,9 +1410,19 @@ function connectEvents() {
   };
 }
 
-// Initial boot
+// Initial boot — render clock, nav rail, all 6 cards, and ambient field immediately
+updateClock();
 updateModeClasses();
-drawPrecisionField();
-refreshTelemetry();
-connectEvents();
-if (!ui.mini) renderHome();
+renderHeaderAndDock();
+renderHome();
+requestAnimationFrame(drawPrecisionField);
+window.__mitraBootOk = true;
+window.addEventListener("pywebviewready", () => {
+  connectEvents();
+});
+if (isNativeShell()) {
+  connectEvents();
+} else if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+  refreshTelemetry();
+  connectEvents();
+}

@@ -126,6 +126,12 @@ class MitraHandler(BaseHTTPRequestHandler):
         if path == "/api/voices":
             self._send_json({"voices": automation.list_sapi_voices()})
             return
+        if path == "/api/voice/status":
+            self._send_json(a.voice_engine.snapshot())
+            return
+        if path == "/api/voice/devices":
+            self._send_json({"devices": a.voice_engine.list_input_devices(), "selected": a.voice_engine.preferred_device})
+            return
         if path == "/api/export":
             self._send_json(a.store.export_snapshot())
             return
@@ -264,6 +270,69 @@ class MitraHandler(BaseHTTPRequestHandler):
             if path == "/api/ollama/refresh":
                 a._refresh_ollama_async()
                 self._send_json({"ok": True})
+                return
+            if path == "/api/tasks":
+                task = a.task_runner.enqueue(str(body.get("title", "")), str(body.get("goal", "")), str(body.get("scheduleCron", "")))
+                self._send_json({"ok": True, "task": task})
+                return
+            if path == "/api/tasks/action":
+                tid = int(body["id"])
+                act = str(body.get("action", ""))
+                if act == "pause":
+                    a.task_runner.pause(tid)
+                elif act == "resume" or act == "retry":
+                    a.task_runner.resume(tid)
+                elif act == "cancel":
+                    a.task_runner.cancel(tid)
+                elif act == "delete":
+                    a.store.delete_task(tid)
+                    a._emit("state")
+                self._send_json({"ok": True})
+                return
+            if path == "/api/secrets":
+                from backend import secrets_store
+
+                saved = secrets_store.set_api_key(str(body.get("provider", "")), str(body.get("apiKey", "")))
+                a._emit("state")
+                self._send_json({"ok": True, "saved": saved, "status": secrets_store.status_snapshot()})
+                return
+            if path == "/api/voice/start":
+                self._send_json(a.voice_engine.start_listening())
+                return
+            if path == "/api/voice/stop":
+                self._send_json(a.voice_engine.stop_listening(submit_if_captured=bool(body.get("submit", False))))
+                return
+            if path == "/api/voice/device":
+                val = str(body.get("deviceId", "auto"))
+                a.set_preference("mic_device", val)
+                self._send_json(a.voice_engine.snapshot())
+                return
+            if path == "/api/voice/ptt-down":
+                self._send_json(a.voice_engine.start_ptt())
+                return
+            if path == "/api/voice/ptt-up":
+                self._send_json(a.voice_engine.stop_ptt())
+                return
+            if path == "/api/voice/wake":
+                self._send_json(a.voice_engine.set_wake_enabled(bool(body.get("enabled", False))))
+                return
+            if path == "/api/native-voice/toggle":
+                self._send_json(a.voice_engine.set_wake_enabled(bool(body.get("enabled", False))))
+                return
+            if path == "/api/native-voice/option":
+                ve = a.voice_engine
+                k = str(body.get("key", ""))
+                v = str(body.get("value", ""))
+                if k == "model_size" and v in ("auto", "tiny", "base", "base.en", "small", "small.en", "large-v3-turbo"):
+                    ve.model_size = v
+                    ve._whisper_model = None
+                elif k == "language":
+                    ve.language = v
+                elif k == "tts_backend" and v in ("sapi", "edge"):
+                    ve.tts_backend = v
+                elif k == "spoken":
+                    ve.spoken = str(v) in ("1", "true", "True")
+                self._send_json(ve.snapshot())
                 return
             self._send_json({"error": "Not found"}, 404)
         except MitraProblem as exc:

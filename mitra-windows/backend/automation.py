@@ -49,6 +49,34 @@ WINDOWS_APPS: dict[str, dict[str, Any]] = {
         "process": ["brave.exe"],
         "standard": True,
     },
+    "Mozilla Firefox": {
+        "paths": [
+            r"%ProgramFiles%\Mozilla Firefox\firefox.exe",
+            r"%ProgramFiles(x86)%\Mozilla Firefox\firefox.exe",
+            r"%LOCALAPPDATA%\Mozilla Firefox\firefox.exe",
+        ],
+        "which": "firefox.exe",
+        "process": ["firefox.exe"],
+        "standard": True,
+    },
+    "Opera": {
+        "paths": [
+            r"%LOCALAPPDATA%\Programs\Opera\launcher.exe",
+            r"%LOCALAPPDATA%\Programs\Opera\opera.exe",
+            r"%ProgramFiles%\Opera\launcher.exe",
+        ],
+        "process": ["opera.exe", "launcher.exe"],
+        "standard": True,
+    },
+    "Antigravity": {
+        "paths": [
+            r"%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe",
+            r"%ProgramFiles%\Antigravity\Antigravity.exe",
+        ],
+        "which": "antigravity",
+        "process": ["antigravity.exe"],
+        "standard": True,
+    },
     "WhatsApp": {
         "uwp_match": "whatsapp",
         "uri": "whatsapp://",
@@ -198,6 +226,11 @@ _start_apps_cache: dict[str, Any] = {"ts": 0.0, "apps": []}
 _gpu_cache: dict[str, str] = {"name": ""}
 
 
+def ps_quote(value: str | Path) -> str:
+    """Escape a string/path for safe embedding inside PowerShell single-quoted literals."""
+    return str(value).replace("'", "''")
+
+
 def _run_ps(script: str, timeout: int = 20) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
@@ -244,6 +277,27 @@ def _expand_exe_path(pattern: str) -> str | None:
     return expanded if os.path.isfile(expanded) else None
 
 
+def _lookup_app_path_registry(exe_name: str) -> str | None:
+    if os.name != "nt" or not exe_name:
+        return None
+    try:
+        import winreg
+
+        subkey = rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}"
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(hive, subkey) as k:
+                    val, _ = winreg.QueryValueEx(k, None)
+                    expanded = os.path.expandvars(str(val).strip().strip('"'))
+                    if expanded and os.path.isfile(expanded):
+                        return expanded
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return None
+
+
 def resolve_app(raw_name: str) -> dict[str, Any]:
     if not valid_app_name(raw_name):
         raise MitraProblem("Use an application name without a path or commands.")
@@ -259,6 +313,10 @@ def resolve_app(raw_name: str) -> dict[str, Any]:
             w = shutil.which(spec["which"])
             if w:
                 return {"name": name, "kind": "exe", "target": w, "process": spec.get("process", []), "standard": True}
+        for proc_name in spec.get("process", []):
+            reg_hit = _lookup_app_path_registry(proc_name)
+            if reg_hit:
+                return {"name": name, "kind": "exe", "target": reg_hit, "process": spec.get("process", []), "standard": True}
         if spec.get("uwp_match"):
             needle = spec["uwp_match"].lower()
             for entry in _get_start_apps():
@@ -445,6 +503,160 @@ def open_youtube() -> str:
     url = "https://www.youtube.com"
     webbrowser.open(url)
     return "Opened YouTube in your default browser."
+
+
+def _incognito_flag(browser_name: str) -> list[str]:
+    low = browser_name.lower()
+    if "edge" in low:
+        return ["--inprivate"]
+    if "firefox" in low:
+        return ["-private-window"]
+    return ["--incognito"]
+
+
+def _send_hotkey(*vk_codes: int) -> None:
+    if os.name != "nt":
+        return
+    user32 = ctypes.windll.user32
+    KEYEVENTF_KEYUP = 0x0002
+    pressed: list[int] = []
+    try:
+        for vk in vk_codes:
+            user32.keybd_event(vk, 0, 0, 0)
+            pressed.append(vk)
+            time.sleep(0.02)
+    finally:
+        for vk in reversed(pressed):
+            user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+            time.sleep(0.01)
+
+
+def _find_window_for_target(target: dict[str, Any]) -> tuple[int, int, str] | None:
+    procs = {p.lower() for p in target.get("process", [])}
+    name_l = target["name"].lower()
+    wins = _enum_windows_with_pids()
+    pmap = _process_names_by_pid()
+    for hwnd, pid, title in wins:
+        if "mitra" in title.lower():
+            continue
+        pname = pmap.get(pid, "")
+        if (procs and pname in procs) or name_l in title.lower():
+            return hwnd, pid, title
+    return None
+
+
+def open_url_in_browser(url: str, browser: str | None = None, incognito: bool = False) -> str:
+    safe_url = clean(url)
+    if not re.match(r"^https?://[^\s]+$", safe_url, re.IGNORECASE):
+        raise MitraProblem("Only http:// and https:// URLs can be opened in a browser.")
+    if not browser:
+        if incognito:
+            for fallback_b in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Mozilla Firefox"):
+                try:
+                    t = resolve_app(fallback_b)
+                    if t["kind"] == "exe":
+                        subprocess.Popen([t["target"], *_incognito_flag(t["name"]), safe_url], close_fds=True)
+                        return f"Opened {safe_url} in {t['name']} (incognito)."
+                except MitraProblem:
+                    continue
+        if os.name == "nt":
+            os.startfile(safe_url)  # type: ignore[attr-defined]
+        else:
+            webbrowser.open(safe_url)
+        return f"Opened {safe_url} in your default browser."
+
+    target = resolve_app(browser)
+    flags = _incognito_flag(target["name"]) if incognito else []
+    if target["kind"] == "exe":
+        subprocess.Popen([target["target"], *flags, safe_url], close_fds=True)
+        for _ in range(10):
+            time.sleep(0.12)
+            hit = _find_window_for_target(target)
+            if hit:
+                _focus_hwnd(hit[0])
+                break
+        mode = " (incognito)" if incognito else ""
+        return f"Opened {safe_url} in {target['name']}{mode}."
+    webbrowser.open(safe_url)
+    return f"Opened {safe_url} in your default browser."
+
+
+def browser_action(action: str, browser: str | None = None) -> str:
+    act = clean(action).lower()
+    if act not in ("new_tab", "incognito", "close_tab", "reopen_tab"):
+        raise MitraProblem(f"Unsupported browser action: {action}")
+
+    target: dict[str, Any] | None = None
+    if browser:
+        target = resolve_app(browser)
+    else:
+        for cand in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Mozilla Firefox", "Opera"):
+            try:
+                t = resolve_app(cand)
+                if _find_window_for_target(t):
+                    target = t
+                    break
+            except MitraProblem:
+                continue
+        if not target:
+            for cand in ("Google Chrome", "Microsoft Edge"):
+                try:
+                    target = resolve_app(cand)
+                    break
+                except MitraProblem:
+                    continue
+    if not target:
+        raise MitraProblem("No supported browser found on this PC.")
+
+    if act == "incognito":
+        if target["kind"] != "exe":
+            raise MitraProblem(f"Could not launch incognito mode for {target['name']}.")
+        subprocess.Popen([target["target"], *_incognito_flag(target["name"])], close_fds=True)
+        return f"Opened incognito window in {target['name']}."
+
+    hit = _find_window_for_target(target)
+    if act == "new_tab":
+        if hit:
+            _focus_hwnd(hit[0])
+            time.sleep(0.15)
+            _send_hotkey(0x11, 0x54)  # Ctrl+T
+            return f"Opened a new tab in {target['name']}."
+        if target["kind"] == "exe":
+            subprocess.Popen([target["target"]], close_fds=True)
+            return f"Launched {target['name']} with a new tab."
+        raise MitraProblem(f"Couldn’t launch {target['name']}.")
+
+    if not hit:
+        raise MitraProblem(f"{target['name']} does not have an open window.")
+    _focus_hwnd(hit[0])
+    time.sleep(0.15)
+    if act == "close_tab":
+        _send_hotkey(0x11, 0x57)  # Ctrl+W
+        return f"Closed active tab in {target['name']}."
+    # reopen_tab
+    _send_hotkey(0x11, 0x10, 0x54)  # Ctrl+Shift+T
+    return f"Reopened closed tab in {target['name']}."
+
+
+def open_path_in_app(path: Path, app_name: str) -> str:
+    p = path.resolve()
+    if not p.exists():
+        raise MitraProblem(f"Path not found: {path}")
+    target = resolve_app(app_name)
+    name = target["name"]
+    if name == "File Explorer":
+        subprocess.Popen(["explorer.exe", str(p)], close_fds=True)
+        return f"Opened {p.name or str(p)} in File Explorer."
+    if name == "Notepad" and p.is_dir():
+        raise MitraProblem("Notepad can only open files, not folders. Try VS Code or File Explorer.")
+    if target["kind"] != "exe":
+        raise MitraProblem(f"{name} cannot be launched with a path directly.")
+    exe = target["target"]
+    if exe.lower().endswith((".cmd", ".bat")):
+        subprocess.Popen(["cmd.exe", "/c", exe, str(p)], close_fds=True, creationflags=_NO_WINDOW)
+    else:
+        subprocess.Popen([exe, str(p)], close_fds=True)
+    return f"Opened {p.name or str(p)} in {name}."
 
 
 def prepare_whatsapp_draft(contact: str, message: str | None) -> str:
@@ -790,7 +1002,7 @@ def take_screenshot() -> Path:
         "$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height; "
         "$g = [System.Drawing.Graphics]::FromImage($bmp); "
         "$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); "
-        f"$bmp.Save('{str(out_path)}', [System.Drawing.Imaging.ImageFormat]::Png); "
+        f"$bmp.Save('{ps_quote(out_path)}', [System.Drawing.Imaging.ImageFormat]::Png); "
         "$g.Dispose(); $bmp.Dispose()"
     )
     res = _run_ps(ps, timeout=15)
@@ -820,7 +1032,7 @@ def read_screen_ocr() -> str:
                 "$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height; "
                 "$g = [System.Drawing.Graphics]::FromImage($bmp); "
                 "$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); "
-                f"$bmp.Save('{str(tmp_png)}', [System.Drawing.Imaging.ImageFormat]::Png); "
+                f"$bmp.Save('{ps_quote(tmp_png)}', [System.Drawing.Imaging.ImageFormat]::Png); "
                 "$g.Dispose(); $bmp.Dispose()"
             )
             _run_ps(ps_grab, timeout=15)
@@ -837,7 +1049,7 @@ function Await($op, $t) {{
     $task.Wait() | Out-Null
     $task.Result
 }}
-$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{str(tmp_png)}')) ([Windows.Storage.StorageFile])
+$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{ps_quote(tmp_png)}')) ([Windows.Storage.StorageFile])
 $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
 $dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
 $bmp = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
@@ -861,8 +1073,8 @@ Write-Output $result.Text
 def notify_windows(title: str, message: str) -> None:
     if os.name != "nt":
         return
-    t = title.replace("'", "''")
-    m = message.replace("'", "''")
+    t = ps_quote(title)
+    m = ps_quote(message)
     ps = (
         "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
         "$n = New-Object System.Windows.Forms.NotifyIcon; "
@@ -912,8 +1124,8 @@ def list_sapi_voices() -> list[dict[str, str]]:
 def speak_sapi(text: str, voice_name: str = "", rate: int = 0) -> None:
     if os.name != "nt" or not text.strip():
         return
-    clean_text = text.replace("'", "''")
-    v_line = f"$s.SelectVoice('{voice_name.replace(chr(39), chr(39)*2)}');" if voice_name else ""
+    clean_text = ps_quote(text)
+    v_line = f"$s.SelectVoice('{ps_quote(voice_name)}');" if voice_name else ""
     ps = f"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; {v_line} $s.Rate = {max(-5, min(5, int(rate)))}; $s.Speak('{clean_text}')"
     threading.Thread(target=lambda: _run_ps(ps, timeout=60), daemon=True).start()
 
@@ -933,9 +1145,9 @@ def set_startup_enabled(enabled: bool, bat_path: Path) -> bool:
         return False
     ps = (
         "$ws = New-Object -ComObject WScript.Shell; "
-        f"$s = $ws.CreateShortcut('{str(lnk)}'); "
-        f"$s.TargetPath = '{str(bat_path)}'; "
-        f"$s.WorkingDirectory = '{str(bat_path.parent)}'; "
+        f"$s = $ws.CreateShortcut('{ps_quote(lnk)}'); "
+        f"$s.TargetPath = '{ps_quote(bat_path)}'; "
+        f"$s.WorkingDirectory = '{ps_quote(bat_path.parent)}'; "
         "$s.Description = 'Launch MITRA 6 for Windows'; "
         "$s.Save()"
     )

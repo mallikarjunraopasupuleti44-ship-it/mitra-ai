@@ -9,14 +9,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from . import automation, ollama_client
+from . import automation, ollama_client, secrets_store
+from .agent_engine import AgentEngine
 from .context_engine import ContextEngine
 from .core import ALL_PIPELINE_STAGES, MitraProblem, PipelineStage, RiskLevel, clean
 from .intent_engine import parse_intents
 from .personality import PersonalityEngine
 from .store import Store
 from .task_planner import PlannedStep, TaskPlan, build_plan, needs_user_approval
+from .task_runner import TaskRunner
+from .tools import uia_tools
 from .tutor import Tutor
+from .voice_engine import NativeVoiceEngine
 
 
 class Assistant:
@@ -66,8 +70,51 @@ class Assistant:
         self.use_notes: bool = (self.store.preference("use_notes") or "1") == "1"
         self.use_ollama: bool = (self.store.preference("use_ollama") or "0") == "1"
         self.ollama_model: str = self.store.preference("ollama_model") or ""
+        self.llm_provider: str = self.store.preference("llm_provider") or "ollama"
+        self.cloud_model: str = self.store.preference("cloud_model") or ""
         self._ollama_info: dict[str, Any] = {"available": False, "models": []}
         self._refresh_ollama_async()
+
+        # Autonomous Agent Engine & Persistent Background Task Runner
+        self.agent = AgentEngine()
+        self.task_runner = TaskRunner(
+            store=self.store,
+            agent=self.agent,
+            context_factory=lambda: {
+                "store": self.store,
+                "project": self.project,
+                "llm_provider": self.llm_provider,
+                "llm_model": self.cloud_model if self.llm_provider != "ollama" else self.ollama_model,
+                "on_undo_moves": lambda undo: self.undo_moves_stack.append(undo),
+            },
+            on_update=lambda: self._emit("state"),
+            request_approval=lambda title, detail, tool_name, args: self._request_approval(
+                title=title,
+                detail=detail,
+                approve_label="Approve Action",
+                whatsapp_recipient=args.get("contact") if tool_name == "whatsapp_draft" else None,
+                whatsapp_message=args.get("message") if tool_name == "whatsapp_draft" else None,
+            )[0],
+            get_llm_config=lambda: (
+                self.llm_provider,
+                self.cloud_model if self.llm_provider != "ollama" else self.ollama_model,
+                self.language,
+            ),
+        )
+
+        # Native offline voice engine (works in native desktop window and minimized to tray)
+        self.voice_engine = NativeVoiceEngine(
+            on_command=lambda txt: self.submit_command(txt, source="voice"),
+            on_wake=lambda: self._emit_fast("wake"),
+            on_stop=lambda: self.stop(),
+            on_state=lambda vs: self._emit_fast("voice_state", {"voice": vs}),
+            on_level=lambda lvl, levels=None, raw_rms=0.0, peak=0.0: self._emit_fast(
+                "voice_level", {"level": lvl, "levels": levels or [], "rawRms": raw_rms, "peak": peak}
+            ),
+        )
+        saved_mic = self.store.preference("mic_device")
+        if saved_mic:
+            self.voice_engine.preferred_device = saved_mic
 
         # Start local reminder scheduler
         self._stop_bg = False
@@ -76,6 +123,8 @@ class Assistant:
 
     def shutdown(self) -> None:
         self._stop_bg = True
+        self.voice_engine.stop()
+        self.task_runner.shutdown()
         self._review_event.set()
         self.store.close()
 
@@ -87,6 +136,19 @@ class Assistant:
         with self._lock:
             if fn in self._listeners:
                 self._listeners.remove(fn)
+
+    def _emit_fast(self, event_type: str, extra: dict[str, Any] | None = None) -> None:
+        """Emit high-frequency telemetry/voice events without running a full workspace snapshot."""
+        payload: dict[str, Any] = {"type": event_type}
+        if extra:
+            payload.update(extra)
+        with self._lock:
+            listeners = list(self._listeners)
+        for fn in listeners:
+            try:
+                fn(payload)
+            except Exception:
+                pass
 
     def _emit(self, event_type: str = "state", extra: dict[str, Any] | None = None) -> None:
         payload = {"type": event_type, "state": self.snapshot()}
@@ -226,9 +288,15 @@ class Assistant:
                 self._refresh_ollama_async()
         elif key == "ollama_model":
             self.ollama_model = value
+        elif key == "llm_provider":
+            self.llm_provider = value if value in ("ollama", "gemini", "openai") else "ollama"
+        elif key == "cloud_model":
+            self.cloud_model = value
         elif key == "active_project":
             self.project = value
             self.selected_file = None
+        elif key == "mic_device":
+            self.voice_engine.set_input_device(value)
         self.store.set_preference(key, value)
         self._emit("state")
 
@@ -317,7 +385,13 @@ class Assistant:
                 self.timeline.append(f"Verified · {step.title}")
                 self.last_verified_event = f"{step.title} completed."
                 self.store.audit(f"OK  {step.title} — {query[:80]}")
-                self.context.record_execution(step.action, str(step.data.get("name") or step.data.get("target") or step.title), "ok", reply[:200], self.store)
+                self.context.record_execution(
+                    step.action,
+                    str(step.data.get("browser") or step.data.get("app") or step.data.get("name") or step.data.get("target") or step.title),
+                    "ok",
+                    reply[:200],
+                    self.store,
+                )
                 self.progress_fraction = (idx + 1) / total
                 if nav_page:
                     self._emit("navigate", {"page": nav_page})
@@ -456,6 +530,37 @@ class Assistant:
         if k == "openYouTube":
             msg = automation.open_youtube()
             return msg, "VERIFIED", None
+        if k == "openInBrowser":
+            browser = d.get("browser")
+            msg = automation.open_url_in_browser(d["url"], browser, incognito=bool(d.get("incognito")))
+            if browser:
+                self.context.last_opened_app = browser
+            return msg, "VERIFIED", None
+        if k == "browserAction":
+            browser = d.get("browser")
+            msg = automation.browser_action(d["action"], browser)
+            if browser:
+                self.context.last_opened_app = browser
+            return msg, "VERIFIED", None
+        if k == "openInApp":
+            raw_target = str(d.get("target", ""))
+            app_name = str(d.get("app", ""))
+            try:
+                path = automation.resolve_folder_path(raw_target)
+            except MitraProblem:
+                cand = Path(raw_target)
+                if not cand.is_absolute() and self.project and Path(self.project).is_dir():
+                    cand = Path(self.project) / raw_target
+                if not cand.exists():
+                    raise MitraProblem(f"Couldn’t find folder or file '{d.get('targetLabel') or raw_target}'. Save it as a project alias in Memory first.")
+                if cand.is_file() and not self.store.allowed_path(str(cand)):
+                    raise MitraProblem("Refusing to open potentially sensitive file.")
+                path = cand.resolve()
+            msg = automation.open_path_in_app(path, app_name)
+            self.context.last_opened_app = app_name
+            if path.is_dir():
+                self.context.last_folder = str(path)
+            return msg, "VERIFIED", None
         if k == "openApp":
             target = resolved_app or automation.resolve_app(d["name"])
             msg = automation.launch_app(target)
@@ -530,6 +635,14 @@ class Assistant:
             sel = Path(self.selected_file) if self.selected_file else None
             out = automation.run_project_check(Path(self.project), sel, d.get("command"))
             return out, "VERIFIED", None
+        if k == "navigateMenu":
+            msg = uia_tools.navigate_menu(list(d.get("path") or []), d.get("app"))
+            return msg, "VERIFIED", None
+        if k == "assignTask":
+            goal = clean(d.get("goal") or "")
+            title = goal[:60] + ("…" if len(goal) > 60 else "")
+            task = self.task_runner.enqueue(title=title, goal=goal)
+            return f"Queued autonomous task #{task['id']}: \"{task['title']}\". Track live progress in ACTIVE TASK / Automation.", "VERIFIED", None
         if k == "whatsAppOpenAndPrepare":
             self.context.last_contact = d["contact"]
             msg = automation.prepare_whatsapp_draft(d["contact"], d.get("message"))
@@ -636,7 +749,12 @@ class Assistant:
             "useNotes": self.use_notes,
             "useOllama": self.use_ollama,
             "ollamaModel": self.ollama_model,
+            "llmProvider": self.llm_provider,
+            "cloudModel": self.cloud_model,
+            "apiKeys": secrets_store.status_snapshot(),
             "ollama": self._ollama_info,
+            "voiceEngine": self.voice_engine.snapshot(),
+            "tasks": self.store.list_tasks(30),
             "context": self.context.snapshot(),
             "notes": self.store.notes(),
             "projects": self.store.projects(),

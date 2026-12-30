@@ -1,10 +1,28 @@
 /**
- * MITRA 6 (Windows) — Voice Input, Wake Listening ("Hey Mitra" / "Mitra"),
- * Live Audio Waveform Meter, and Echo-Safe Speech Synthesis.
- * Uses Web Speech API + Web Audio API natively available in Edge & Chrome.
+ * MITRA 6 (Windows) — Voice Controller.
+ *
+ * Inside the native pywebview desktop shell (`window.pywebview.api.voice_start`),
+ * ALL mic capture, live 24-band metering, PTT, wake listening, and STT run in
+ * Python (`backend/voice_engine.py`) with zero browser MediaDevices/WebSpeech calls.
+ * When opened in a regular Chrome/Edge browser over http://, falls back to Web Speech API.
  */
 
 const WAKE_RE = /(?:^|[\s,.!?])(?:(?:hey|hi|ok|okay)\s+)?mith?raa?(?:[\s,.!?]+|$)/i;
+
+const NATIVE_PHASE_MAP = {
+  off: "off",
+  loading: "loading",
+  wakeListening: "wake",
+  wake: "wake",
+  wakeDetected: "detected",
+  detected: "detected",
+  recording: "command",
+  command: "command",
+  followUp: "followUp",
+  processing: "processing",
+  speaking: "speaking",
+  error: "error",
+};
 
 export class MitraVoice {
   constructor(callbacks = {}) {
@@ -13,8 +31,8 @@ export class MitraVoice {
     this.onWake = callbacks.onWake || (() => {});
 
     this.SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-    this.supported = Boolean(this.SpeechRec);
-    this.phase = "off"; // off | permission | wake | detected | command | followUp | speaking | error
+    this.phase = "off"; // off | loading | permission | wake | detected | command | followUp | processing | speaking | error
+    this.rawPhase = "off";
     this.permission = "prompt"; // prompt | granted | denied
     this.background = false;
     this.live = false;
@@ -30,8 +48,17 @@ export class MitraVoice {
     this.issue = "";
     this.remaining = null;
     this.level = 0;
+    this.rawRms = 0;
+    this.peak = 0;
+    this.noiseFloor = 0;
+    this.vadThreshold = 0.0025;
+    this.selectedDevice = "auto";
+    this.notice = "";
     this.levels = new Float32Array(24);
     this.deviceLabel = "Default Microphone";
+    this.engineLabel = this.SpeechRec ? "Web Speech API (Chrome/Edge)" : "Native Python voice engine";
+    this._lastNoticeKey = "";
+    this.onNotice = callbacks.onNotice || (() => {});
 
     this._rec = null;
     this._stream = null;
@@ -43,10 +70,17 @@ export class MitraVoice {
     this._pausedForSpeech = false;
   }
 
+  get isNative() {
+    return Boolean(window.pywebview?.api?.voice_start);
+  }
+
+  get supported() {
+    return this.isNative || Boolean(this.SpeechRec);
+  }
+
   get availableVoices() {
     if (!("speechSynthesis" in window)) return [];
     const list = window.speechSynthesis.getVoices() || [];
-    // Prioritize Indian English / English / Telugu voices
     return [...list].sort((a, b) => {
       const score = (v) => (v.lang === "en-IN" ? 0 : v.lang.startsWith("te") ? 1 : v.lang.startsWith("en") ? 2 : 3);
       return score(a) - score(b);
@@ -56,11 +90,13 @@ export class MitraVoice {
   get statusLabel() {
     const map = {
       off: "Microphone off",
+      loading: "Starting microphone…",
       permission: "Requesting microphone…",
       wake: "Wake listening",
       detected: "Wake detected",
       command: "Listening…",
       followUp: "Listening for follow-up",
+      processing: "Transcribing…",
       speaking: "Speaking…",
       error: "Microphone issue",
     };
@@ -71,7 +107,74 @@ export class MitraVoice {
     this.onChange();
   }
 
+  /** Apply state snapshot pushed from Python NativeVoiceEngine. */
+  applyNativeState(snap) {
+    if (!snap || typeof snap !== "object") return;
+    this.rawPhase = snap.phase || "off";
+    this.phase = NATIVE_PHASE_MAP[this.rawPhase] || "off";
+    this.background = Boolean(snap.wakeEnabled ?? snap.enabled);
+    this.live = Boolean(snap.micLive ?? snap.live);
+    this.speaking = Boolean(snap.speaking);
+    if (typeof snap.spoken === "boolean") this.spoken = snap.spoken;
+    this.permission = snap.permission || this.permission;
+    this.partial = snap.liveText || "";
+    if (snap.lastTranscript !== undefined) this.lastTranscript = snap.lastTranscript || this.lastTranscript;
+    this.issue = snap.error || snap.issue || "";
+    this.notice = snap.notice || "";
+    if (snap.selectedDevice !== undefined) this.selectedDevice = String(snap.selectedDevice || "auto");
+    if (typeof snap.rawRms === "number") this.rawRms = snap.rawRms;
+    if (typeof snap.peak === "number") this.peak = snap.peak;
+    if (typeof snap.noiseFloor === "number") this.noiseFloor = snap.noiseFloor;
+    if (typeof snap.vadThreshold === "number") this.vadThreshold = snap.vadThreshold;
+    if (snap.deviceLabel) this.deviceLabel = snap.deviceLabel;
+    if (snap.engine) this.engineLabel = snap.engine;
+    if (typeof snap.micLevel === "number") this.level = snap.micLevel;
+    else if (typeof snap.level === "number") this.level = snap.level;
+    if (Array.isArray(snap.levels) && snap.levels.length) {
+      for (let i = 0; i < 24; i++) {
+        this.levels[i] = Number(snap.levels[i % snap.levels.length] || 0);
+      }
+    }
+    if (this.notice && this.notice !== this._lastNoticeKey) {
+      this._lastNoticeKey = this.notice;
+      this.onNotice(this.notice);
+    } else if (!this.notice) {
+      this._lastNoticeKey = "";
+    }
+    this._notify();
+  }
+
+  /** Apply high-frequency RMS + 24-band spectrum update from Python NativeVoiceEngine. */
+  applyNativeLevel(level, levels, rawRms, peak) {
+    const lvl = Number(level || 0);
+    this.level = Math.max(0, Math.min(1, lvl));
+    if (typeof rawRms === "number") this.rawRms = rawRms;
+    if (typeof peak === "number") this.peak = peak;
+    if (Array.isArray(levels) && levels.length) {
+      for (let i = 0; i < 24; i++) {
+        this.levels[i] = Math.max(0, Math.min(1, Number(levels[i % levels.length] || 0)));
+      }
+    } else {
+      for (let i = 0; i < 24; i++) {
+        const wave = 0.45 + 0.55 * Math.abs(Math.sin(performance.now() * 0.008 + i * 0.42));
+        this.levels[i] = this.levels[i] * 0.4 + this.level * wave * 0.6;
+      }
+    }
+  }
+
   async enable() {
+    if (this.isNative) {
+      try {
+        const snap = await window.pywebview.api.voice_set_wake(true);
+        this.applyNativeState(snap);
+      } catch (err) {
+        this.phase = "error";
+        this.issue = err?.message || String(err);
+        this._notify();
+      }
+      return;
+    }
+
     if (!navigator.mediaDevices?.getUserMedia) {
       this.phase = "error";
       this.issue = "Microphone API unavailable in this browser window.";
@@ -107,7 +210,19 @@ export class MitraVoice {
     }
   }
 
-  mute() {
+  async mute() {
+    if (this.isNative) {
+      try {
+        const snap = await window.pywebview.api.voice_set_wake(false);
+        this.applyNativeState(snap);
+      } catch (err) {
+        this.phase = "error";
+        this.issue = err?.message || String(err);
+        this._notify();
+      }
+      return;
+    }
+
     this.background = false;
     this._manualMode = false;
     this._clearFollowUp();
@@ -124,6 +239,22 @@ export class MitraVoice {
   }
 
   async manual() {
+    if (this.isNative) {
+      try {
+        const isRecording = this.phase === "command" || this.phase === "followUp" || this.rawPhase === "recording";
+        // Click-to-submit while already recording; otherwise start listening
+        const snap = isRecording
+          ? await window.pywebview.api.voice_stop(true)
+          : await window.pywebview.api.voice_start();
+        this.applyNativeState(snap);
+      } catch (err) {
+        this.phase = "error";
+        this.issue = err?.message || String(err);
+        this._notify();
+      }
+      return;
+    }
+
     if (!this.live) {
       await this.enable();
       if (!this.live) return;
@@ -143,7 +274,19 @@ export class MitraVoice {
     this._notify();
   }
 
-  beginPushToTalk() {
+  async beginPushToTalk() {
+    if (this.isNative) {
+      try {
+        const snap = await window.pywebview.api.voice_ptt_down();
+        this.applyNativeState(snap);
+      } catch (err) {
+        this.phase = "error";
+        this.issue = err?.message || String(err);
+        this._notify();
+      }
+      return;
+    }
+
     if (!this.live) {
       this.enable().then(() => {
         if (this.live) {
@@ -159,7 +302,19 @@ export class MitraVoice {
     this._notify();
   }
 
-  finishPushToTalk() {
+  async finishPushToTalk() {
+    if (this.isNative) {
+      try {
+        const snap = await window.pywebview.api.voice_ptt_up();
+        this.applyNativeState(snap);
+      } catch (err) {
+        this.phase = "error";
+        this.issue = err?.message || String(err);
+        this._notify();
+      }
+      return;
+    }
+
     if (this.partial.trim()) {
       const cmd = this.partial.trim();
       this.partial = "";
@@ -168,7 +323,15 @@ export class MitraVoice {
     }
   }
 
-  stop() {
+  async stop() {
+    if (this.isNative) {
+      try {
+        const snap = await window.pywebview.api.voice_stop();
+        this.applyNativeState(snap);
+      } catch {}
+      return;
+    }
+
     this.interruptSpeech();
     this._clearFollowUp();
     this._manualMode = false;
@@ -178,7 +341,7 @@ export class MitraVoice {
   }
 
   interruptSpeech() {
-    if ("speechSynthesis" in window) {
+    if (!this.isNative && "speechSynthesis" in window) {
       try { window.speechSynthesis.cancel(); } catch {}
     }
     this.speaking = false;
@@ -186,7 +349,12 @@ export class MitraVoice {
   }
 
   speak(text, preferredLang = "") {
-    if (!this.spoken || !text || !("speechSynthesis" in window)) return;
+    if (!this.spoken || !text) return;
+    if (this.isNative) {
+      try { window.pywebview.api.speak(String(text), "", 0); } catch {}
+      return;
+    }
+    if (!("speechSynthesis" in window)) return;
     this.interruptSpeech();
     const utter = new SpeechSynthesisUtterance(text);
     const voices = this.availableVoices;
@@ -252,7 +420,7 @@ export class MitraVoice {
   }
 
   _startRecognition() {
-    if (!this.supported || this._rec || this._pausedForSpeech) return;
+    if (this.isNative || !this.supported || this._rec || this._pausedForSpeech) return;
     try {
       const rec = new this.SpeechRec();
       rec.continuous = true;
@@ -322,7 +490,7 @@ export class MitraVoice {
       };
       this._rec = rec;
       rec.start();
-    } catch (e) {
+    } catch {
       this._rec = null;
     }
   }
@@ -335,6 +503,7 @@ export class MitraVoice {
   }
 
   _startMeter(stream) {
+    if (this.isNative) return;
     this._stopMeter();
     try {
       const AC = window.AudioContext || window.webkitAudioContext;

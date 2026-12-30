@@ -67,6 +67,21 @@ class Store:
                 "id INTEGER PRIMARY KEY, title TEXT NOT NULL, due_iso TEXT NOT NULL, "
                 "delivered INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)"
             )
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS tasks("
+                "id INTEGER PRIMARY KEY, title TEXT NOT NULL, goal TEXT NOT NULL, "
+                "status TEXT NOT NULL, schedule_cron TEXT NOT NULL DEFAULT '', "
+                "steps_json TEXT NOT NULL DEFAULT '[]', result_summary TEXT NOT NULL DEFAULT '', "
+                "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+            )
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS task_steps("
+                "id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL, step_index INTEGER NOT NULL, "
+                "title TEXT NOT NULL, tool_name TEXT NOT NULL DEFAULT '', args_json TEXT NOT NULL DEFAULT '{}', "
+                "risk TEXT NOT NULL DEFAULT 'low', status TEXT NOT NULL DEFAULT 'pending', "
+                "output TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, "
+                "FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE)"
+            )
             self._conn.commit()
 
     def close(self) -> None:
@@ -362,6 +377,146 @@ class Store:
             self._conn.execute("DELETE FROM reminders WHERE id=?", (int(reminder_id),))
             self._conn.commit()
 
+    # MARK: - Autonomous Task Queue & Steps
+    def create_task(self, title: str, goal: str, schedule_cron: str = "", status: str = "queued") -> dict[str, Any]:
+        clean_title = clean(title)[:120]
+        clean_goal = clean(goal)[:1000]
+        if not clean_title or not clean_goal:
+            raise MitraProblem("Task title and goal are required.")
+        if not self.allowed(clean_title) or not self.allowed(clean_goal[:450]):
+            raise MitraProblem("Task description contains blocked sensitive content.")
+        now = _now_iso()
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO tasks(title, goal, status, schedule_cron, steps_json, result_summary, created_at, updated_at) "
+                "VALUES(?, ?, ?, ?, '[]', '', ?, ?)",
+                (clean_title, clean_goal, status, clean(schedule_cron), now, now),
+            )
+            self._conn.commit()
+            return self.get_task(cur.lastrowid)  # type: ignore[return-value]
+
+    def get_task(self, task_id: int) -> dict[str, Any] | None:
+        import json as _json
+
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, title, goal, status, schedule_cron, steps_json, result_summary, created_at, updated_at "
+                "FROM tasks WHERE id=? LIMIT 1",
+                (int(task_id),),
+            ).fetchone()
+            if not row:
+                return None
+            step_rows = self._conn.execute(
+                "SELECT id, task_id, step_index, title, tool_name, args_json, risk, status, output, updated_at "
+                "FROM task_steps WHERE task_id=? ORDER BY step_index ASC",
+                (int(task_id),),
+            ).fetchall()
+            try:
+                steps_raw = _json.loads(row["steps_json"] or "[]")
+            except Exception:
+                steps_raw = []
+            return {
+                "id": row["id"],
+                "title": row["title"],
+                "goal": row["goal"],
+                "status": row["status"],
+                "scheduleCron": row["schedule_cron"],
+                "steps": [
+                    {
+                        "id": s["id"],
+                        "stepIndex": s["step_index"],
+                        "title": s["title"],
+                        "toolName": s["tool_name"],
+                        "args": _json.loads(s["args_json"] or "{}"),
+                        "risk": s["risk"],
+                        "status": s["status"],
+                        "output": s["output"],
+                        "updatedAt": s["updated_at"],
+                    }
+                    for s in step_rows
+                ] or steps_raw,
+                "resultSummary": row["result_summary"],
+                "createdAt": row["created_at"],
+                "updatedAt": row["updated_at"],
+            }
+
+    def list_tasks(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._lock:
+            ids = [
+                r["id"]
+                for r in self._conn.execute(
+                    "SELECT id FROM tasks ORDER BY updated_at DESC, id DESC LIMIT ?",
+                    (int(limit),),
+                ).fetchall()
+            ]
+        return [t for tid in ids if (t := self.get_task(tid)) is not None]
+
+    def update_task(
+        self,
+        task_id: int,
+        status: str | None = None,
+        result_summary: str | None = None,
+        steps: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any] | None:
+        import json as _json
+
+        now = _now_iso()
+        with self._lock:
+            if status is not None:
+                self._conn.execute("UPDATE tasks SET status=?, updated_at=? WHERE id=?", (status, now, int(task_id)))
+            if result_summary is not None:
+                self._conn.execute(
+                    "UPDATE tasks SET result_summary=?, updated_at=? WHERE id=?",
+                    (str(result_summary)[:2000], now, int(task_id)),
+                )
+            if steps is not None:
+                self._conn.execute(
+                    "UPDATE tasks SET steps_json=?, updated_at=? WHERE id=?",
+                    (_json.dumps(steps, ensure_ascii=False), now, int(task_id)),
+                )
+            self._conn.commit()
+        return self.get_task(task_id)
+
+    def upsert_task_step(
+        self,
+        task_id: int,
+        step_index: int,
+        title: str,
+        tool_name: str = "",
+        args: dict[str, Any] | None = None,
+        risk: str = "low",
+        status: str = "pending",
+        output: str = "",
+    ) -> None:
+        import json as _json
+
+        now = _now_iso()
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT id FROM task_steps WHERE task_id=? AND step_index=? LIMIT 1",
+                (int(task_id), int(step_index)),
+            ).fetchone()
+            args_s = _json.dumps(args or {}, ensure_ascii=False)
+            if existing:
+                self._conn.execute(
+                    "UPDATE task_steps SET title=?, tool_name=?, args_json=?, risk=?, status=?, output=?, updated_at=? WHERE id=?",
+                    (title[:200], tool_name, args_s, risk, status, str(output)[:2000], now, existing["id"]),
+                )
+            else:
+                self._conn.execute(
+                    "INSERT INTO task_steps(task_id, step_index, title, tool_name, args_json, risk, status, output, updated_at) "
+                    "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (int(task_id), int(step_index), title[:200], tool_name, args_s, risk, status, str(output)[:2000], now),
+                )
+            self._conn.execute("UPDATE tasks SET updated_at=? WHERE id=?", (now, int(task_id)))
+            self._conn.commit()
+
+    def delete_task(self, task_id: int) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM task_steps WHERE task_id=?", (int(task_id),))
+            self._conn.execute("DELETE FROM tasks WHERE id=?", (int(task_id),))
+            self._conn.commit()
+
     # MARK: - Export
     def export_snapshot(self) -> dict[str, Any]:
         return {
@@ -377,4 +532,5 @@ class Store:
                 for l in self.learning_progress()
             ],
             "reminders": self.reminders(),
+            "tasks": self.list_tasks(25),
         }

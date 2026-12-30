@@ -3,63 +3,92 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>MITRA 6 — Windows</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='0,83 14,13 26,41 15,84' fill='%23ffffff'/%3E%3Cpolygon points='100,83 86,13 74,41 85,84' fill='%23ffffff'/%3E%3Cpolygon points='14,13 50,56 86,13 50,91' fill='%2379e8ff'/%3E%3C/svg%3E" />
+  <title>MITRA 6 — Obsidian Cockpit</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpolygon points='0,83 14,13 26,41 15,84' fill='%23eef6fc'/%3E%3Cpolygon points='100,83 86,13 74,41 85,84' fill='%23eef6fc'/%3E%3Cpolygon points='14,13 50,56 86,13 50,91' fill='%2352e5ff'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body class="theme-dark accent-cyan">
   <div id="app" class="app-shell">
-    <!-- Top Command Bar -->
-    <header id="commandBar" class="command-bar">
+    <!-- Top Aerospace Command Bar (drag region in native frameless shell) -->
+    <header id="commandBar" class="command-bar pywebview-drag-region">
       <div class="bar-left">
-        <button id="btnNavToggle" class="icon-btn" title="Toggle navigation" aria-label="Toggle navigation">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        <button id="btnLogoHome" class="brand-btn" title="MITRA Home (Ctrl+1)">
+          <span class="brand-icon-wrap" aria-hidden="true">
+            <svg class="cut-mark" viewBox="0 0 100 100" width="22" height="22">
+              <defs>
+                <linearGradient id="cmA" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0%" stop-color="#eef6fc"/><stop offset="100%" stop-color="#5a7da8"/></linearGradient>
+                <linearGradient id="cmB" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0%" stop-color="#52e5ff"/><stop offset="100%" stop-color="#eef6fc"/></linearGradient>
+              </defs>
+              <polygon points="0,83 14,13 26,41 15,84" fill="url(#cmA)"/>
+              <polygon points="100,83 86,13 74,41 85,84" fill="url(#cmA)"/>
+              <polygon points="14,13 50,56 86,13 50,91" fill="url(#cmB)"/>
+              <polygon points="14,13 50,56 50,91" fill="url(#cmA)"/>
+            </svg>
+          </span>
+          <span class="brand-stack">
+            <span class="brand-wordmark">MITRA</span>
+            <span class="brand-sub">VOICE ASSISTANT / 6.0</span>
+          </span>
         </button>
-        <div class="on-device-badge" title="MITRA Core runs locally on this Windows PC">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
-          <span>On device</span>
+
+        <span class="bar-divider" aria-hidden="true"></span>
+
+        <div id="enginePill" class="status-pill" title="Engine state">
+          <span class="live-dot"></span>
+          <span id="enginePillText">READY</span>
+        </div>
+
+        <div id="modeBadge" class="status-pill muted-pill" title="Inference runtime">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="12" height="12"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/></svg>
+          <span id="modeBadgeText">ON DEVICE</span>
         </div>
       </div>
-
-      <button id="btnLogoHome" class="brand-btn" title="Home">
-        <svg class="cut-mark" viewBox="0 0 100 100" width="28" height="28" aria-hidden="true">
-          <defs>
-            <linearGradient id="cmA" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#6382ad"/></linearGradient>
-            <linearGradient id="cmB" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0%" stop-color="#7a8fad"/><stop offset="100%" stop-color="#ffffff"/></linearGradient>
-          </defs>
-          <polygon points="0,83 14,13 26,41 15,84" fill="url(#cmA)"/>
-          <polygon points="100,83 86,13 74,41 85,84" fill="url(#cmA)"/>
-          <polygon points="14,13 50,56 86,13 50,91" fill="url(#cmB)"/>
-          <polygon points="14,13 50,56 50,91" fill="url(#cmA)"/>
-        </svg>
-        <span class="brand-wordmark">MITRA</span>
-      </button>
 
       <div class="bar-right">
         <button id="btnWakeSwitch" class="wake-switch" title="Toggle wake listening">
           <span class="mic-dot"></span>
           <span id="wakeSwitchText">Microphone off</span>
         </button>
-        <button id="btnMini" class="icon-btn" title="Floating mini mode" aria-label="Floating mini mode">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="12" width="6" height="5" rx="1" fill="currentColor" opacity="0.5"/></svg>
-        </button>
-        <button id="btnImmersive" class="icon-btn" title="Immersive mode" aria-label="Immersive mode">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-        </button>
-        <button id="btnSettingsTop" class="icon-btn" title="Settings (Ctrl+7)" aria-label="Settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
+
+        <div id="topClock" class="top-clock" aria-label="Local time">--:--</div>
+
+        <span class="bar-divider" aria-hidden="true"></span>
+
+        <div class="bar-icon-group">
+          <button id="btnMini" class="icon-btn" title="Floating mini mode" aria-label="Floating mini mode">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="12" width="6" height="5" rx="1" fill="currentColor" opacity="0.5"/></svg>
+          </button>
+          <button id="btnImmersive" class="icon-btn" title="Immersive mode" aria-label="Immersive mode">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          </button>
+          <button id="btnNavToggle" class="icon-btn" title="Toggle navigation rail" aria-label="Toggle navigation rail">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+          </button>
+          <button id="btnSettingsTop" class="icon-btn" title="Settings (Ctrl+7)" aria-label="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+
+        <div id="nativeWinControls" class="native-win-controls hidden">
+          <button id="btnWinMin" class="win-btn" title="Minimize" aria-label="Minimize">─</button>
+          <button id="btnWinMax" class="win-btn" title="Maximize / Restore" aria-label="Maximize">□</button>
+          <button id="btnWinClose" class="win-btn win-close" title="Hide to System Tray" aria-label="Hide to tray">✕</button>
+        </div>
       </div>
     </header>
 
     <!-- Immersive Exit Header (hidden unless immersive) -->
     <div id="immersiveBar" class="immersive-bar hidden">
       <div class="brand-inline">
-        <svg class="cut-mark" viewBox="0 0 100 100" width="26" height="26"><polygon points="0,83 14,13 26,41 15,84" fill="#dce7f5"/><polygon points="100,83 86,13 74,41 85,84" fill="#dce7f5"/><polygon points="14,13 50,56 86,13 50,91" fill="#7a8fad"/><polygon points="14,13 50,56 50,91" fill="#eaf5fc"/></svg>
+        <span class="brand-icon-wrap" aria-hidden="true">
+          <svg class="cut-mark" viewBox="0 0 100 100" width="20" height="20"><polygon points="0,83 14,13 26,41 15,84" fill="#eef6fc"/><polygon points="100,83 86,13 74,41 85,84" fill="#eef6fc"/><polygon points="14,13 50,56 86,13 50,91" fill="#52e5ff"/></svg>
+        </span>
         <span class="brand-wordmark">MITRA</span>
       </div>
       <div class="bar-right">
-        <button id="btnImmSettings" class="icon-btn" title="Settings">⚙</button>
+        <button id="btnImmSettings" class="icon-btn" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
         <button id="btnExitImmersive" class="btn btn-secondary">Exit Immersive (Esc)</button>
       </div>
     </div>
@@ -70,96 +99,100 @@
       <button id="btnIssueDiag" class="btn btn-small">Diagnostics</button>
     </div>
 
-    <!-- Main Stage -->
-    <main class="main-area">
-      <!-- Floating Left Nav Rail -->
-      <nav id="navRail" class="nav-rail optic-pane hidden" aria-label="Main navigation"></nav>
+    <!-- Main Workspace Shell (Far-Left Rail + Content Area) -->
+    <div class="workspace-shell">
+      <nav id="navRail" class="nav-rail glass-surface" aria-label="Main navigation"></nav>
 
-      <!-- HOME / COMMAND CENTER -->
-      <section id="pageHome" class="page page-home">
-        <canvas id="precisionField" class="precision-field"></canvas>
-        <div class="home-stage">
-          <canvas id="crystalCanvas" class="crystal-canvas" title="Click to talk • Drag to orbit • Scroll to zoom • Double-click to reset"></canvas>
-        </div>
+      <main class="main-area">
+        <!-- HOME / 3-COLUMN OBSIDIAN COCKPIT -->
+        <section id="pageHome" class="page page-home">
+          <div class="precision-grid-bg" aria-hidden="true"></div>
+          <div class="stage-spotlight" aria-hidden="true"></div>
 
-        <!-- Right Drawer (Activity / Instruments / Mission Progress) -->
-        <aside id="sideDrawer" class="side-drawer optic-pane hidden"></aside>
+          <div class="cockpit-grid">
+            <!-- Left Intelligence Column (3 smoked-glass cards) -->
+            <aside id="leftIntelCol" class="cockpit-col col-left" aria-label="System intelligence">
+              <section id="cardSystemCore" class="cockpit-card glass-surface"></section>
+              <section id="cardMission" class="cockpit-card glass-surface"></section>
+              <section id="cardRecentOps" class="cockpit-card glass-surface card-grow"></section>
+            </aside>
 
-        <!-- Center Caption + Controls -->
-        <div class="home-footer">
-          <div class="caption-block">
-            <h1 id="homePrompt" class="home-prompt">Start a conversation</h1>
-            <p id="homeSubprompt" class="home-subprompt">Click the crystal or press Enable Microphone to begin.</p>
-          </div>
-          <div id="controlDock" class="control-dock optic-pane">
-            <div class="quick-menu-wrap">
-              <button id="btnQuickMenu" class="icon-btn" title="Quick actions" aria-label="Quick actions">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              </button>
-              <div id="quickMenu" class="popup-menu optic-pane hidden">
-                <button data-cmd="Open Chrome">Open Chrome</button>
-                <button data-cmd="Open Edge">Open Edge</button>
-                <button data-cmd="Open WhatsApp">Open WhatsApp</button>
-                <button data-cmd="Explain Java">Learn Java</button>
-                <button data-cmd="Teach me Python">Learn Python</button>
-                <button data-cmd="Open Downloads">Open Downloads</button>
-                <button data-cmd="Volume up">Volume Up</button>
-                <button data-cmd="What is visible on my screen?">Read Screen (OCR)</button>
-                <button data-cmd="Take a screenshot">Take Screenshot</button>
+            <!-- Center Stage (INTELLIGENCE CORE) -->
+            <div class="center-stage">
+              <div class="stage-hud-tl">
+                <div class="hud-micro"><span class="live-dot"></span>INTELLIGENCE CORE</div>
+                <h1 id="homePrompt" class="home-prompt">Ready</h1>
+                <p id="homeSubprompt" class="home-subprompt">Automatic · Match me</p>
+              </div>
+
+              <div class="crystal-viewport">
+                <canvas id="precisionField" class="precision-field" aria-hidden="true"></canvas>
+                <canvas id="crystalCanvas" class="crystal-canvas" title="Click to talk • Drag to orbit • Scroll to zoom • Double-click to reset"></canvas>
+              </div>
+
+              <!-- Quick-Action Strip -->
+              <div class="stage-quick-strip" aria-label="Quick actions">
+                <button class="quick-pill" data-quick-cmd="Open Edge">Open Edge</button>
+                <button class="quick-pill" data-quick-cmd="Open WhatsApp">WhatsApp</button>
+                <button class="quick-pill" data-quick-cmd="Explain Java">Explain Java</button>
+                <button class="quick-pill" data-quick-cmd="Open Downloads">Downloads</button>
+              </div>
+
+              <!-- Camera Preset Bar -->
+              <div class="camera-preset-bar">
+                <div class="preset-seg" role="group" aria-label="Camera presets">
+                  <button class="preset-btn" data-preset="front">FRONT</button>
+                  <button class="preset-btn active" data-preset="orbit">ORBIT</button>
+                  <button class="preset-btn" data-preset="detail">DETAIL</button>
+                  <button class="preset-btn" data-preset="cinematic">CINEMATIC</button>
+                </div>
+                <span class="orbit-hint">Drag to orbit · Scroll to zoom</span>
+              </div>
+
+              <!-- Bottom Floating Voice Capsule -->
+              <div id="controlDock" class="control-dock glass-surface">
+                <button id="btnDockMic" class="dock-mic-btn" title="Listen now (Ctrl+Alt+M)" aria-label="Listen now">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+                </button>
+
+                <div id="dockCenter" class="dock-center"></div>
+
+                <div class="dock-actions">
+                  <button id="btnHoldTalk" class="dock-pill-btn" title="Hold to talk">Hold</button>
+                  <button id="btnToggleType" class="icon-btn" title="Type a command" aria-label="Type a command">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+                  </button>
+                  <button id="btnActivity" class="icon-btn" title="Action history" aria-label="Action history">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 15"/></svg>
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div id="dockCenter" class="dock-center"></div>
-
-            <button id="btnToggleType" class="icon-btn" title="Type a command" aria-label="Type a command">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
-            </button>
+            <!-- Right Telemetry Column (3 smoked-glass cards) -->
+            <aside id="rightTelemetryCol" class="cockpit-col col-right" aria-label="System telemetry">
+              <section id="cardTelemetry" class="cockpit-card glass-surface"></section>
+              <section id="cardActiveTask" class="cockpit-card glass-surface"></section>
+              <section id="cardContext" class="cockpit-card glass-surface card-grow"></section>
+            </aside>
           </div>
-        </div>
+        </section>
 
-        <!-- Lower Corners -->
-        <div class="corner-left">
-          <button id="btnActivity" class="icon-btn optic-mini" title="Activity" aria-label="Activity">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 15"/></svg>
-          </button>
-        </div>
-        <div class="corner-right">
-          <div class="quick-menu-wrap">
-            <button id="btnCamera" class="icon-btn optic-mini" title="Camera presets" aria-label="Camera presets">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-            </button>
-            <div id="cameraMenu" class="popup-menu optic-pane hidden">
-              <button data-preset="front">Front</button>
-              <button data-preset="orbit">Orbit</button>
-              <button data-preset="detail">Detail</button>
-              <button data-preset="cinematic">Cinematic</button>
-            </div>
-          </div>
-          <button id="btnInstruments" class="icon-btn optic-mini" title="Instruments" aria-label="Instruments">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
-          </button>
-        </div>
-      </section>
-
-      <!-- ASSISTANT PAGE -->
-      <section id="pageAssistant" class="page page-scroll hidden"></section>
-      <!-- WORKSPACE PAGE -->
-      <section id="pageWorkspace" class="page page-scroll hidden"></section>
-      <!-- AUTOMATION PAGE -->
-      <section id="pageAutomation" class="page page-scroll hidden"></section>
-      <!-- MEMORY PAGE -->
-      <section id="pageMemory" class="page page-scroll hidden"></section>
-      <!-- LEARNING PAGE -->
-      <section id="pageLearning" class="page page-scroll hidden"></section>
-      <!-- SETTINGS PAGE -->
-      <section id="pageSettings" class="page page-scroll hidden"></section>
-    </main>
+        <!-- OTHER COCKPIT PAGES -->
+        <section id="pageAssistant" class="page page-scroll hidden"></section>
+        <section id="pageWorkspace" class="page page-scroll hidden"></section>
+        <section id="pageAutomation" class="page page-scroll hidden"></section>
+        <section id="pageMemory" class="page page-scroll hidden"></section>
+        <section id="pageLearning" class="page page-scroll hidden"></section>
+        <section id="pageSettings" class="page page-scroll hidden"></section>
+      </main>
+    </div>
 
     <!-- Persistent Command Console (on non-home pages) -->
     <div id="consoleBar" class="console-bar hidden">
-      <form id="consoleForm" class="console-form optic-pane">
+      <form id="consoleForm" class="console-form glass-surface">
         <input id="consoleInput" type="text" placeholder="Ask MITRA (English or Telugu + English)…" autocomplete="off" />
-        <button id="consoleMic" type="button" class="icon-btn" title="Voice input">
+        <button id="consoleMic" type="button" class="icon-btn" title="Voice input" aria-label="Voice input">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
         </button>
         <button id="consoleSend" type="submit" class="btn btn-primary btn-small">Send</button>
@@ -167,8 +200,12 @@
     </div>
 
     <!-- Approval Confirmation Modal -->
-    <div id="approvalOverlay" class="modal-overlay hidden">
-      <div class="modal-card optic-pane">
+    <div id="approvalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="approvalTitle">
+      <div class="modal-card glass-surface">
+        <div class="card-header">
+          <span class="card-title-wrap"><span class="accent-bar"></span><span>APPROVAL REQUIRED</span></span>
+          <span class="card-badge">VERIFY</span>
+        </div>
         <h2 id="approvalTitle" class="modal-title"></h2>
         <div id="approvalWaPreview" class="wa-preview hidden">
           <div class="wa-row"><span class="eyebrow">RECIPIENT</span><strong id="approvalWaRecipient"></strong></div>
@@ -189,20 +226,27 @@
     </div>
 
     <!-- Toast Notification -->
-    <div id="toast" class="toast optic-pane hidden"></div>
+    <div id="toast" class="toast glass-surface hidden" role="status"></div>
   </div>
 
-  <!-- Floating Mini Mode Overlay -->
+  <!-- Floating Mini Mode Shell (?mode=mini) -->
   <div id="miniShell" class="mini-shell hidden">
     <div class="mini-header">
-      <span class="brand-wordmark small">MITRA</span>
+      <span class="brand-inline">
+        <span class="live-dot"></span>
+        <span class="brand-wordmark small">MITRA</span>
+      </span>
       <div class="bar-right">
-        <button id="btnMiniMic" class="icon-btn" title="Toggle mic">🎙</button>
-        <button id="btnMiniExpand" class="icon-btn" title="Expand to full cockpit">⤢</button>
+        <button id="btnMiniMic" class="icon-btn" title="Toggle mic" aria-label="Toggle mic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+        </button>
+        <button id="btnMiniExpand" class="icon-btn" title="Expand to full cockpit" aria-label="Expand to full cockpit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
       </div>
     </div>
     <canvas id="miniCrystalCanvas" class="mini-crystal"></canvas>
-    <div id="miniStatus" class="mini-status">Ready</div>
+    <div id="miniStatus" class="mini-status">READY</div>
     <form id="miniForm" class="mini-form">
       <input id="miniInput" type="text" placeholder="Type a command…" />
       <button type="submit" class="btn btn-primary btn-small">Go</button>

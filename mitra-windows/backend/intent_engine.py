@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import urllib.parse
 from dataclasses import dataclass
 from typing import Any
 
@@ -30,6 +31,12 @@ APP_ALIASES: dict[str, str] = {
     "safari": "Google Chrome",  # Friendly fallback alias for users coming from macOS prompts
     "brave": "Brave Browser",
     "brave browser": "Brave Browser",
+    "firefox": "Mozilla Firefox",
+    "mozilla firefox": "Mozilla Firefox",
+    "mozilla": "Mozilla Firefox",
+    "opera": "Opera",
+    "antigravity": "Antigravity",
+    "agy": "Antigravity",
     "what s app": "WhatsApp",
     "whats app": "WhatsApp",
     "what app": "WhatsApp",
@@ -39,7 +46,9 @@ APP_ALIASES: dict[str, str] = {
     "క్రోమ్": "Google Chrome",
     "visual studio code": "VS Code",
     "v s code": "VS Code",
+    "vs code": "VS Code",
     "vscode": "VS Code",
+    "code": "VS Code",
     "వి ఎస్ కోడ్": "VS Code",
     "settings": "Settings",
     "system settings": "Settings",
@@ -79,6 +88,9 @@ KNOWN_APPS = [
     "Microsoft Edge",
     "Google Chrome",
     "Brave Browser",
+    "Mozilla Firefox",
+    "Opera",
+    "Antigravity",
     "WhatsApp",
     "VS Code",
     "File Explorer",
@@ -101,6 +113,146 @@ KNOWN_APPS = [
     "PowerPoint",
     "Outlook",
 ]
+
+
+BROWSER_ALIASES: dict[str, str] = {
+    "chrome": "Google Chrome",
+    "google chrome": "Google Chrome",
+    "googlechrome": "Google Chrome",
+    "క్రోమ్": "Google Chrome",
+    "edge": "Microsoft Edge",
+    "microsoft edge": "Microsoft Edge",
+    "msedge": "Microsoft Edge",
+    "brave": "Brave Browser",
+    "brave browser": "Brave Browser",
+    "firefox": "Mozilla Firefox",
+    "mozilla firefox": "Mozilla Firefox",
+    "mozilla": "Mozilla Firefox",
+    "opera": "Opera",
+    "safari": "Google Chrome",
+}
+
+BROWSER_APPS = {"Google Chrome", "Microsoft Edge", "Brave Browser", "Mozilla Firefox", "Opera"}
+
+EDITOR_ALIASES: dict[str, str] = {
+    "vscode": "VS Code",
+    "vs code": "VS Code",
+    "v s code": "VS Code",
+    "visual studio code": "VS Code",
+    "code": "VS Code",
+    "cursor": "Cursor",
+    "antigravity": "Antigravity",
+    "agy": "Antigravity",
+    "notepad": "Notepad",
+    "notes": "Notepad",
+    "explorer": "File Explorer",
+    "file explorer": "File Explorer",
+    "finder": "File Explorer",
+    "pycharm": "PyCharm",
+}
+
+WEB_APP_URLS: dict[str, tuple[str, str]] = {
+    "whatsapp": ("WhatsApp", "https://web.whatsapp.com"),
+    "whatsapp web": ("WhatsApp", "https://web.whatsapp.com"),
+    "what s app": ("WhatsApp", "https://web.whatsapp.com"),
+    "whats app": ("WhatsApp", "https://web.whatsapp.com"),
+    "what app": ("WhatsApp", "https://web.whatsapp.com"),
+    "వాట్సాప్": ("WhatsApp", "https://web.whatsapp.com"),
+    "youtube": ("YouTube", "https://www.youtube.com"),
+    "you tube": ("YouTube", "https://www.youtube.com"),
+    "yt": ("YouTube", "https://www.youtube.com"),
+    "gmail": ("Gmail", "https://mail.google.com"),
+    "mail": ("Gmail", "https://mail.google.com"),
+    "google mail": ("Gmail", "https://mail.google.com"),
+    "github": ("GitHub", "https://github.com"),
+    "git hub": ("GitHub", "https://github.com"),
+    "chatgpt": ("ChatGPT", "https://chatgpt.com"),
+    "chat gpt": ("ChatGPT", "https://chatgpt.com"),
+    "gemini": ("Gemini", "https://gemini.google.com"),
+    "google gemini": ("Gemini", "https://gemini.google.com"),
+    "google": ("Google", "https://www.google.com"),
+    "drive": ("Google Drive", "https://drive.google.com"),
+    "google drive": ("Google Drive", "https://drive.google.com"),
+    "gdrive": ("Google Drive", "https://drive.google.com"),
+    "instagram": ("Instagram", "https://www.instagram.com"),
+    "insta": ("Instagram", "https://www.instagram.com"),
+    "linkedin": ("LinkedIn", "https://www.linkedin.com"),
+    "linked in": ("LinkedIn", "https://www.linkedin.com"),
+    "x": ("X", "https://x.com"),
+    "twitter": ("X", "https://x.com"),
+    "spotify": ("Spotify", "https://open.spotify.com"),
+    "netflix": ("Netflix", "https://www.netflix.com"),
+    "notion": ("Notion", "https://www.notion.so"),
+    "figma": ("Figma", "https://www.figma.com"),
+    "canva": ("Canva", "https://www.canva.com"),
+    "reddit": ("Reddit", "https://www.reddit.com"),
+}
+
+SEARCH_SITE_TEMPLATES: dict[str, tuple[str, str]] = {
+    "youtube": ("YouTube", "https://www.youtube.com/results?search_query={q}"),
+    "you tube": ("YouTube", "https://www.youtube.com/results?search_query={q}"),
+    "yt": ("YouTube", "https://www.youtube.com/results?search_query={q}"),
+    "google": ("Google", "https://www.google.com/search?q={q}"),
+    "github": ("GitHub", "https://github.com/search?q={q}"),
+    "git hub": ("GitHub", "https://github.com/search?q={q}"),
+    "reddit": ("Reddit", "https://www.reddit.com/search/?q={q}"),
+    "spotify": ("Spotify", "https://open.spotify.com/search/{q}"),
+    "linkedin": ("LinkedIn", "https://www.linkedin.com/search/results/all/?keywords={q}"),
+}
+
+_WEB_DOMAIN_RE = re.compile(
+    r"^(?:https?://)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+    r"\.(?:com|org|net|io|ai|dev|co|in|app|me|tv|so|edu|gov|gg|xyz|site|tech|info)(?:/\S*)?)$",
+    re.IGNORECASE,
+)
+
+
+def canonical_browser_name(text: str | None) -> str | None:
+    if not text:
+        return None
+    key = re.sub(r"^(?:the|my)\s+", "", words(text)).strip()
+    return BROWSER_ALIASES.get(key)
+
+
+def canonical_editor_name(text: str | None) -> str | None:
+    if not text:
+        return None
+    key = re.sub(r"^(?:the|my)\s+", "", words(text)).strip()
+    return EDITOR_ALIASES.get(key)
+
+
+def _resolve_web_target(raw_target: str) -> tuple[str, str] | None:
+    t = raw_target.strip(" \t\r\n.,!?;:'\"“”‘’")
+    if not t:
+        return None
+    key = re.sub(r"^(?:the|my)\s+", "", words(t)).strip()
+    if key in WEB_APP_URLS:
+        return WEB_APP_URLS[key]
+    stripped = re.sub(r"\s+(?:website|site|web\s+app|page)$", "", key).strip()
+    if stripped in WEB_APP_URLS:
+        return WEB_APP_URLS[stripped]
+    # Raw URLs with explicit http(s) scheme
+    if re.match(r"^https?://[^\s]+$", t, re.IGNORECASE):
+        host = re.sub(r"^https?://", "", t, flags=re.IGNORECASE).split("/")[0]
+        return host, t
+    m = _WEB_DOMAIN_RE.match(t)
+    if m and ".." not in t and " " not in t:
+        return m.group(1), f"https://{m.group(1)}"
+    return None
+
+
+def _build_search_url(site_raw: str, query: str) -> tuple[str, str]:
+    q_enc = urllib.parse.quote_plus(clean(query))
+    key = re.sub(r"^(?:the|my)\s+", "", words(site_raw)).strip()
+    if key in SEARCH_SITE_TEMPLATES:
+        label, tmpl = SEARCH_SITE_TEMPLATES[key]
+        return label, tmpl.format(q=q_enc)
+    web = _resolve_web_target(site_raw)
+    if web:
+        label, base_url = web
+        domain = re.sub(r"^https?://", "", base_url).split("/")[0]
+        return label, f"https://www.google.com/search?q={urllib.parse.quote_plus(f'site:{domain} {clean(query)}')}"
+    return "Google", f"https://www.google.com/search?q={q_enc}"
 
 
 def canonical_app_name(text: str) -> str | None:
@@ -176,7 +328,9 @@ def _clean_message(raw: str) -> str:
 
 
 def _match_prohibited(raw: str, q: str) -> str | None:
-    if re.search(r"[;|&$`<>]\s*\S", raw) or matches(q, r"\b(sudo|rm -rf|rm rf|mkfs|dd if|format c|del /s|rd /s)\b"):
+    is_menu_syntax = bool(re.match(r"^(?:in\s+[A-Za-z0-9 ]+?\s+)?(?:click|select|open)\s+(?:menu\s+)?[A-Za-z0-9 ]+?\s*>\s*[A-Za-z0-9 >]+$", raw, re.IGNORECASE))
+    shell_pat = r"[;|&$`<]\s*\S" if is_menu_syntax else r"[;|&$`<>]\s*\S"
+    if re.search(shell_pat, raw) or matches(q, r"\b(sudo|rm -rf|rm rf|mkfs|dd if|format c|del /s|rd /s)\b"):
         return "Shell command chaining and privileged or destructive commands are disabled for safety."
     if re.match(r"^(?:open|launch|run)\s+(?:/|~|\.\.|[A-Za-z]:\\)", raw, re.IGNORECASE):
         return "Opening arbitrary filesystem paths as applications is disabled."
@@ -184,28 +338,52 @@ def _match_prohibited(raw: str, q: str) -> str | None:
         q, r"\b(memory|memories|note|conversation|chat|history|alias|project alias|reminder)\b"
     ):
         return "Bulk file or folder deletion is disabled for safety."
-    if matches(q, r"\b(disable security|turn off firewall|disable defender|disable uac|bypass|purchase|buy|publish)\b"):
+    if matches(q, r"\b(disable security|turn off firewall|disable defender|disable uac|bypass|publish)\b") or (
+        matches(q, r"\b(purchase|buy)\b") and not matches(q, r"^(?:please )?(?:remind me|set a reminder|create a reminder|remember )\b|\breminder (?:set chey|pettu)$")
+    ):
         return "Modifying system security protections or making purchases/publications is disabled."
     if matches(q, r"\binstall\b") and not matches(q, r"\b(explain|what is|how to install)\b"):
         return "Unverified package installation is disabled."
     return None
 
 
+_CONJUNCTION_SPLIT_RE = re.compile(
+    r"\s+(?:and\s+then|and\s+also|after\s+that|taruvatha|tarvata|mariyu|inka|then|also|plus|and)\s+"
+    r"|,\s*(?:and\s+then|and\s+also|after\s+that|then|also|plus|and)\s+"
+    r"|,\s+",
+    re.IGNORECASE,
+)
+
+
+def _split_chesi_clauses(segment: str) -> list[str]:
+    parts: list[str] = []
+    remaining = segment
+    while True:
+        m = re.search(r"\s+chesi\s+", remaining, re.IGNORECASE)
+        if not m:
+            tail = clean(remaining)
+            if tail:
+                parts.append(tail)
+            break
+        left = clean(remaining[: m.start()])
+        if left:
+            if not re.search(r"\b(?:chey|cheyyi|cheyi|cheyyandi)$", left, re.IGNORECASE):
+                left += " chey"
+            parts.append(left)
+        remaining = remaining[m.end() :]
+    return parts
+
+
 def _split_compound(text: str) -> list[str] | None:
-    lower = text.lower()
-    if any(k in lower for k in ("remind", "remember", "is inside", "whatsapp", "message")):
-        return None
-    replaced = re.sub(r"\s+(?:and then|then|and|taruvatha|tarvata)\s+|,\s*then\s+", "\x1f", text, flags=re.IGNORECASE)
-    if "\x1f" in replaced:
-        parts = [clean(p) for p in replaced.split("\x1f") if clean(p)]
-        return parts if len(parts) >= 2 else None
-    m = re.search(r"\s+chesi\s+", lower)
-    if m:
-        left = clean(text[: m.start()]) + " chey"
-        right = clean(text[m.end() :])
-        if left and right:
-            return [left, right]
-    return None
+    # Step 1: Split Telugu sequential 'chesi' clauses cleanly (even alongside 'and'/commas)
+    prelim: list[str] = []
+    for chunk in _CONJUNCTION_SPLIT_RE.split(text):
+        c = clean(chunk)
+        if not c:
+            continue
+        prelim.extend(_split_chesi_clauses(c))
+    parts = [p for p in prelim if p]
+    return parts if len(parts) >= 2 else None
 
 
 def _parse_whatsapp_workflow(raw_text: str, q: str) -> Intent | None:
@@ -302,6 +480,25 @@ def _parse_reminder(text: str) -> Intent:
     return Intent("reminder", {"title": title, "whenText": text})
 
 
+def _parse_menu_intent(text: str, q: str) -> Intent | None:
+    """Menu bar navigation parity with macOS IntentEngine.swift."""
+    m = first_captures(r"(?:in\s+([A-Za-z0-9 ]+?)\s+)?(?:click|select|open)\s+menu\s+(.+)$", text, re.IGNORECASE)
+    if m:
+        app = clean(m[0]) or None
+        path = [clean(p) for p in re.split(r"[>/]", m[1]) if clean(p)]
+        if path:
+            return Intent("navigateMenu", {"app": app, "path": path})
+    m = first_captures(r"(?:click|select)\s+([A-Za-z0-9 ]+?\s*>\s*[A-Za-z0-9 >]+?)(?:\s+in\s+([A-Za-z0-9 ]+))?$", text, re.IGNORECASE)
+    if m:
+        path = [clean(p) for p in m[0].split(">") if clean(p)]
+        app = clean(m[1]) or None
+        if len(path) >= 2:
+            return Intent("navigateMenu", {"app": app, "path": path})
+    if matches(q, r"^(show|list) (app )?menus?$"):
+        return Intent("navigateMenu", {"app": None, "path": []})
+    return None
+
+
 def _parse_create_document(text: str, q: str) -> Intent | None:
     if not (matches(q, r"\b(create|new|make)\b") and matches(q, r"\b(file|document|doc|note|markdown|text)\b")):
         return None
@@ -371,6 +568,217 @@ def _parse_switch_window(text: str, q: str) -> Intent | None:
     return None
 
 
+def _parse_browser_action(text: str, q: str) -> Intent | None:
+    # "chrome lo new tab open chey" / "edge lo kotha tab open chey"
+    m = first_captures(
+        r"^(?:the\s+)?([A-Za-z0-9 ]+?)\s+lo\s+(?:a\s+)?(new\s+tab|kotha\s+tab|incognito(?:\s+(?:window|tab))?|private\s+(?:window|tab)|inprivate(?:\s+(?:window|tab))?)\s+(?:open\s+)?(?:chey|cheyyi|cheyi|cheyyandi)?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        browser = canonical_browser_name(m[0])
+        if browser:
+            act_raw = m[1].lower()
+            action = "incognito" if any(k in act_raw for k in ("incognito", "private", "inprivate")) else "new_tab"
+            return Intent("browserAction", {"action": action, "browser": browser})
+
+    # "reopen closed tab (in chrome)"
+    m = first_captures(
+        r"^(?:please\s+)?(?:reopen|restore)\s+(?:the\s+)?(?:last\s+)?(?:closed\s+)?tab(?:\s+(?:in|on|using|with)\s+(?:the\s+)?([A-Za-z0-9 ]+))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        browser = canonical_browser_name(m[0]) if m[0] else None
+        if not m[0] or browser:
+            return Intent("browserAction", {"action": "reopen_tab", "browser": browser})
+
+    # "close (this) tab (in chrome)"
+    m = first_captures(
+        r"^(?:please\s+)?close\s+(?:this\s+|the\s+|current\s+)?tab(?:\s+(?:in|on|using|with)\s+(?:the\s+)?([A-Za-z0-9 ]+))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        browser = canonical_browser_name(m[0]) if m[0] else None
+        if not m[0] or browser:
+            return Intent("browserAction", {"action": "close_tab", "browser": browser})
+
+    # "open incognito (window/tab) (in chrome/edge)" / "incognito in chrome"
+    m = first_captures(
+        r"^(?:please\s+)?(?:(?:open|launch|start)\s+)?(?:an?\s+|the\s+)?(?:incognito|inprivate|private)(?:\s+(?:window|tab|mode))?(?:\s+(?:in|on|using|with)\s+(?:the\s+)?([A-Za-z0-9 ]+))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        browser = canonical_browser_name(m[0]) if m[0] else None
+        if not m[0] or browser:
+            return Intent("browserAction", {"action": "incognito", "browser": browser})
+
+    # "open (a) new/another tab (in (the) chrome)"
+    m = first_captures(
+        r"^(?:please\s+)?(?:(?:open|launch|create|start)\s+)?(?:a\s+|the\s+)?(new|another)\s+tab(?:\s+(?:in|on|using|with)\s+(?:the\s+)?([A-Za-z0-9 ]+))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        browser = canonical_browser_name(m[1]) if m[1] else None
+        if not m[1] or browser:
+            return Intent("browserAction", {"action": "new_tab", "browser": browser})
+    return None
+
+
+def _parse_open_in_browser(text: str, q: str) -> Intent | None:
+    # 1. Telugu search: "chrome lo youtube lo python tutorials search chey"
+    m = first_captures(
+        r"^(?:the\s+)?([A-Za-z0-9 ]+?)\s+lo\s+(?:([A-Za-z0-9 ._-]+?)\s+lo\s+)?(.+?)\s+(?:search|vethuku)(?:\s+(?:chey|cheyyi|cheyi|cheyyandi))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        browser = canonical_browser_name(m[0])
+        if browser:
+            site_raw = clean(m[1]) if m[1] else "google"
+            query = clean(m[2])
+            if query:
+                site_label, url = _build_search_url(site_raw, query)
+                return Intent(
+                    "openInBrowser",
+                    {"url": url, "browser": browser, "label": site_label, "site": site_label, "query": query, "incognito": False},
+                )
+
+    # 2. "search <query> on <site> (in/on/using/with <browser>)"
+    m = first_captures(
+        r"^(?:please\s+)?search(?:\s+for)?\s+(.+?)\s+(?:on|in)\s+([A-Za-z0-9 ._-]+?)(?:\s+(?:in|on|using|with)\s+(?:the\s+)?([A-Za-z0-9 ]+))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        query = clean(m[0])
+        site_raw = clean(m[1])
+        browser_raw = clean(m[2])
+        browser = canonical_browser_name(browser_raw) if browser_raw else None
+        # Distinguish from file search ("search report in downloads")
+        site_key = re.sub(r"^(?:the|my)\s+", "", words(site_raw)).strip()
+        if browser_raw and browser and query:
+            site_label, url = _build_search_url(site_raw, query)
+            return Intent(
+                "openInBrowser",
+                {"url": url, "browser": browser, "label": site_label, "site": site_label, "query": query, "incognito": False},
+            )
+        if not browser_raw and site_key in SEARCH_SITE_TEMPLATES and query:
+            site_label, url = _build_search_url(site_raw, query)
+            return Intent(
+                "openInBrowser",
+                {"url": url, "browser": None, "label": site_label, "site": site_label, "query": query, "incognito": False},
+            )
+        # "search python tutorials in edge" (no explicit site -> Google)
+        if not browser_raw:
+            in_browser = canonical_browser_name(site_raw)
+            if in_browser and query:
+                site_label, url = _build_search_url("google", query)
+                return Intent(
+                    "openInBrowser",
+                    {"url": url, "browser": in_browser, "label": site_label, "site": site_label, "query": query, "incognito": False},
+                )
+
+    # 3. "search <site> for <query> in <browser>"
+    m = first_captures(
+        r"^(?:please\s+)?search\s+([A-Za-z0-9 ._-]+?)\s+for\s+(.+?)(?:\s+(?:in|on|using|with)\s+(?:the\s+)?([A-Za-z0-9 ]+))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        site_raw, query, browser_raw = clean(m[0]), clean(m[1]), clean(m[2])
+        browser = canonical_browser_name(browser_raw) if browser_raw else None
+        site_key = re.sub(r"^(?:the|my)\s+", "", words(site_raw)).strip()
+        if query and site_key in SEARCH_SITE_TEMPLATES and (not browser_raw or browser):
+            site_label, url = _build_search_url(site_raw, query)
+            return Intent(
+                "openInBrowser",
+                {"url": url, "browser": browser, "label": site_label, "site": site_label, "query": query, "incognito": False},
+            )
+
+    # 4. "google <query> in <browser>"
+    m = first_captures(
+        r"^(?:please\s+)?google\s+(.+?)\s+(?:in|on|using|with)\s+(?:the\s+)?([A-Za-z0-9 ]+)$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        query, browser = clean(m[0]), canonical_browser_name(m[1])
+        if query and browser:
+            site_label, url = _build_search_url("google", query)
+            return Intent(
+                "openInBrowser",
+                {"url": url, "browser": browser, "label": site_label, "site": site_label, "query": query, "incognito": False},
+            )
+
+    # 5. Telugu: "chrome lo whatsapp open chey"
+    m = first_captures(
+        r"^(?:the\s+)?([A-Za-z0-9 ]+?)\s+lo\s+(.+?)(?:\s+(incognito|private|inprivate))?\s+(?:open|launch)(?:\s+(?:chey|cheyyi|cheyi|cheyyandi|చేయి|చెయ్|చెయ్యి))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        browser = canonical_browser_name(m[0])
+        web = _resolve_web_target(m[1])
+        if browser and web:
+            label, url = web
+            return Intent("openInBrowser", {"url": url, "browser": browser, "label": label, "incognito": bool(m[2])})
+
+    # 6. "open <target> (in incognito) in/on/using/with <browser>"
+    m = first_captures(
+        r"^(?:please\s+)?(?:open|launch|go\s+to|visit|navigate\s+to)\s+(?:the\s+)?(.+?)(?:\s+(?:in\s+)?(incognito|inprivate|private))?\s+(?:in|on|using|with)\s+(?:the\s+)?([A-Za-z0-9 ]+)$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        target_raw, incog, browser_raw = clean(m[0]), bool(m[1]), clean(m[2])
+        browser = canonical_browser_name(browser_raw)
+        if browser:
+            web = _resolve_web_target(target_raw)
+            if web:
+                label, url = web
+                return Intent("openInBrowser", {"url": url, "browser": browser, "label": label, "incognito": incog})
+
+    return None
+
+
+def _parse_open_in_app(text: str, q: str) -> Intent | None:
+    # Telugu: "vscode lo portfolio open chey"
+    m = first_captures(
+        r"^(?:the\s+)?([A-Za-z0-9 ]+?)\s+lo\s+(?:my\s+|the\s+|na\s+)?(.+?)(?:\s+(?:folder|project|directory|file))?\s+(?:open|launch)(?:\s+(?:chey|cheyyi|cheyi|cheyyandi|చేయి|చెయ్|చెయ్యి))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        app = canonical_editor_name(m[0])
+        target = clean(m[1])
+        if app and target and not canonical_browser_name(m[0]):
+            return Intent("openInApp", {"target": target, "app": app})
+
+    # English: "open <project/folder/file> in/using/with <editor/app>"
+    m = first_captures(
+        r"^(?:please\s+)?(?:open|launch|edit)\s+(?:my\s+|the\s+)?(.+?)\s+(?:in|on|using|with)\s+(?:the\s+)?([A-Za-z0-9 ]+)$",
+        text,
+        re.IGNORECASE,
+    )
+    if m:
+        target_raw, app_raw = clean(m[0]), clean(m[1])
+        app = canonical_editor_name(app_raw)
+        if not app:
+            return None
+        target = re.sub(r"\s+(?:folder|directory)$", "", target_raw, flags=re.IGNORECASE).strip()
+        target_low = words(target)
+        # Skip if it looks like a web URL handled by openInBrowser
+        if target_low in WEB_APP_URLS:
+            return None
+        if target and valid_app_name(target.replace("/", " ").replace("\\", " ")):
+            return Intent("openInApp", {"target": target, "app": app})
+    return None
+
+
 def _parse_open_app(text: str, q: str) -> Intent | None:
     if matches(q, r"\b(open|launch|start)\b|ఓపెన్"):
         if re.search(r"[/\\:;|&$<>~\n\r]", text):
@@ -387,6 +795,11 @@ def _parse_open_app(text: str, q: str) -> Intent | None:
             name,
             r"\b(and|then|chesi|project|folder|file|run|open|change|execute|command|script|document|note|menu|chat)\b",
         ):
+            prep = re.search(r"\s+(?:in|on|with)\s+(?:the\s+)?(.+)$", name, re.IGNORECASE)
+            if prep:
+                rhs = clean(prep.group(1))
+                if canonical_browser_name(rhs) or canonical_editor_name(rhs) or canonical_app_name(rhs):
+                    return None
             return Intent("openApp", {"name": canonical_app_name(name) or name})
     return None
 
@@ -443,7 +856,6 @@ def parse_single(raw_text: str, store: Any = None, active_topic: str | None = No
 
     if q in (
         "open youtube", "youtube open chey", "youtube open cheyyi",
-        "open youtube in safari", "open youtube in chrome", "open youtube in edge",
         "open you tube", "you tube open chey",
     ):
         return Intent("openYouTube", {})
@@ -536,6 +948,26 @@ def parse_single(raw_text: str, store: Any = None, active_topic: str | None = No
     if (matches(q, r"\bscreen\b|స్క్రీన్") and matches(q, r"\b(visible|error|read|explain|see|what|undi|show|chupinchu)\b|చూపి")) or q in ("show the error", "show error"):
         return Intent("readScreen", {})
 
+    # Explicit autonomous task delegation ("research ...", "task: ...", "compare ...")
+    if matches(q, r"^(task |agent |research |investigate |compare |compile |create a report|write a report|make a report|summarize web)"):
+        return Intent("assignTask", {"goal": text})
+
+    menu = _parse_menu_intent(text, q)
+    if menu:
+        return menu
+
+    ba = _parse_browser_action(text, q)
+    if ba:
+        return ba
+
+    oib = _parse_open_in_browser(text, q)
+    if oib:
+        return oib
+
+    oia = _parse_open_in_app(text, q)
+    if oia:
+        return oia
+
     doc = _parse_create_document(text, q)
     if doc:
         return doc
@@ -622,18 +1054,30 @@ def parse_intents(
         return norm, [Intent("prohibited", {"reason": blocked})]
 
     wa = _parse_whatsapp_workflow(text, q)
-    if wa:
+    if wa and wa.kind == "whatsAppWorkflow":
         return norm, [wa]
 
-    compound = _split_compound(text)
-    if compound:
-        parsed_list: list[Intent] = []
-        for clause in compound:
-            p = parse_single(clause, store=store, active_topic=active_topic)
-            if p.kind == "prohibited":
-                return norm, [p]
-            parsed_list.append(p)
-        if len(parsed_list) >= 2 and not any(p.kind == "unsupported" for p in parsed_list):
-            return norm, parsed_list
+    # Skip compound splitting when whole utterance is a single atomic multi-clause intent
+    is_atomic = (
+        matches(q, r"^(?:please )?(?:remind me|set a reminder|create a reminder|remember )\b")
+        or matches(q, r"^(?:repu|tomorrow|today)\b.*\breminder (?:set chey|pettu)$")
+        or matches(q, r"^(?:when i say|alias|shortcut)\b")
+        or matches(q, r"^(?:my )?.+ project (?:is )?(?:inside|in|at|path is)\b")
+        or matches(q, r"^(?:task|agent|research|investigate|compare|compile|create a report|write a report|make a report|summarize web)\b")
+    )
+    if not is_atomic:
+        compound = _split_compound(text)
+        if compound:
+            parsed_list: list[Intent] = []
+            for clause in compound:
+                p = parse_single(clause, store=store, active_topic=active_topic)
+                if p.kind == "prohibited":
+                    return norm, [p]
+                parsed_list.append(p)
+            if len(parsed_list) >= 2 and not any(p.kind == "unsupported" for p in parsed_list):
+                return norm, parsed_list
+
+    if wa:
+        return norm, [wa]
 
     return norm, [parse_single(text, store=store, active_topic=active_topic)]

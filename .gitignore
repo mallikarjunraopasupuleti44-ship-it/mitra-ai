@@ -6,6 +6,9 @@ Mitra AI/mitra/build/
 Mitra AI/mitra/models/*
 
 # Python & local runtime state
+.venv/
+mitra-windows/dist/
+mitra-windows/build/
 **/__pycache__/
 *.py[cod]
 *.sqlite

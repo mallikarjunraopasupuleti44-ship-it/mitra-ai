@@ -83,6 +83,29 @@ def _steps_for_intent(intent: Intent) -> list[PlannedStep]:
         return [PlannedStep("respond", {"text": "Okay, I won’t run that."}, "Negative instruction ignored", "No desktop action taken", RiskLevel.LOW, False, False, "No side effect")]
     if k == "openYouTube":
         return [PlannedStep("openYouTube", d, "Open YouTube", "Open YouTube in your default browser", RiskLevel.LOW, False, True, "Browser accepted the URL")]
+    if k == "openInBrowser":
+        browser = d.get("browser") or "default browser"
+        label = d.get("label") or d.get("url", "link")
+        if d.get("query"):
+            title = f"Search '{d['query']}' on {d.get('site') or label} in {browser}"
+        else:
+            inc = " (incognito)" if d.get("incognito") else ""
+            title = f"Open {label} in {browser}{inc}"
+        return [PlannedStep("openInBrowser", d, title, f"Open {d.get('url', '')} in {browser}", RiskLevel.LOW, False, True, "Browser accepted the URL")]
+    if k == "browserAction":
+        act_labels = {
+            "new_tab": "New tab",
+            "incognito": "Incognito window",
+            "close_tab": "Close tab",
+            "reopen_tab": "Reopen closed tab",
+        }
+        act_label = act_labels.get(d.get("action", ""), d.get("action", "Browser action"))
+        browser = d.get("browser") or "active browser"
+        return [PlannedStep("browserAction", d, f"{act_label} in {browser}", f"Perform {act_label.lower()} in {browser}", RiskLevel.LOW, False, True, "Browser action executed")]
+    if k == "openInApp":
+        app = d.get("app", "app")
+        target = d.get("targetLabel") or d.get("target", "")
+        return [PlannedStep("openInApp", d, f"Open {target} in {app}", f"Launch {app} with {d.get('target', '')}", RiskLevel.LOW, False, True, "App launched with target path")]
     if k == "openApp":
         name = d["name"]
         return [PlannedStep("openApp", d, f"Open {name}", f"Resolve and launch {name}", RiskLevel.LOW, False, True, "Process or window confirmed")]
@@ -108,6 +131,11 @@ def _steps_for_intent(intent: Intent) -> list[PlannedStep]:
         return [PlannedStep("undoCodeEdit", d, "Undo code edit", "Restore previous file contents", RiskLevel.MEDIUM, True, True, "File restored")]
     if k == "runProjectCommand":
         return [PlannedStep("runProjectCommand", d, "Run project check", d.get("command") or "Run syntax or test check", RiskLevel.HIGH, True, True, "Subprocess exit status captured")]
+    if k == "navigateMenu":
+        path_str = " > ".join(d.get("path") or []) or "List menus"
+        return [PlannedStep("navigateMenu", d, f"Navigate menu ({path_str})", "Invoke Windows UI Automation menu path", RiskLevel.MEDIUM, True, True, "UIA menu action verified")]
+    if k == "assignTask":
+        return [PlannedStep("assignTask", d, "Autonomous Task", str(d.get("goal", ""))[:120], RiskLevel.LOW, False, True, "Queued in background agent worker")]
     if k == "whatsAppWorkflow":
         contact = d["contact"]
         msg = d.get("message")
