@@ -1,5 +1,6 @@
 param(
     [switch]$Mini,
+    [switch]$DevServer,
     [int]$Port = 8765
 )
 
@@ -7,9 +8,32 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
 
-# Check if MITRA is already running on $Port
+# Prefer standalone native MITRA.exe unless -DevServer is explicitly requested
+$ExePath = Join-Path $Root "dist\MITRA\MITRA.exe"
+if (-not $DevServer -and (Test-Path $ExePath)) {
+    $exeArgs = @()
+    if ($Mini) { $exeArgs += "--mini" }
+    Start-Process -FilePath $ExePath -ArgumentList $exeArgs -WorkingDirectory $Root
+    Write-Host "MITRA 7 (Windows native) launched: $ExePath"
+    exit 0
+}
+
+# Pick project venv Python if present, otherwise system Python
+$VenvPy = Join-Path $Root ".venv\Scripts\python.exe"
+$VenvPyw = Join-Path $Root ".venv\Scripts\pythonw.exe"
+$PyExe = if (Test-Path $VenvPy) { $VenvPy } else { (Get-Command python -ErrorAction Stop).Source }
+
+if (-not $DevServer) {
+    $Runner = if (Test-Path $VenvPyw) { $VenvPyw } else { $PyExe }
+    $shellArgs = @("desktop_shell.py")
+    if ($Mini) { $shellArgs += "--mini" }
+    Start-Process -FilePath $Runner -ArgumentList $shellArgs -WorkingDirectory $Root
+    Write-Host "MITRA 7 (Windows desktop shell) launched via $Runner"
+    exit 0
+}
+
+# Authenticated loopback dev server mode (127.0.0.1 only, session token injected into index.html)
 $HealthUrl = "http://127.0.0.1:$Port/api/health"
-$ServerProc = $null
 $Running = $false
 try {
     $resp = Invoke-RestMethod -Uri $HealthUrl -TimeoutSec 1
@@ -17,11 +41,9 @@ try {
 } catch {}
 
 if (-not $Running) {
-    $py = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $py) { throw "Python 3 is required. Install Python 3.10+ from python.org." }
-    $logOut = Join-Path $env:TEMP "mitra-server.out.log"
-    $logErr = Join-Path $env:TEMP "mitra-server.err.log"
-    $ServerProc = Start-Process -FilePath $py.Source -ArgumentList @("server.py", "--port", "$Port") -WorkingDirectory $Root -WindowStyle Hidden -RedirectStandardOutput $logOut -RedirectStandardError $logErr -PassThru
+    $logOut = Join-Path $env:TEMP "mitra7-server.out.log"
+    $logErr = Join-Path $env:TEMP "mitra7-server.err.log"
+    Start-Process -FilePath $PyExe -ArgumentList @("server.py", "--port", "$Port") -WorkingDirectory $Root -WindowStyle Hidden -RedirectStandardOutput $logOut -RedirectStandardError $logErr | Out-Null
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Milliseconds 200
         try {
@@ -31,36 +53,10 @@ if (-not $Running) {
     }
     if (-not $Running) {
         $errText = if (Test-Path $logErr) { Get-Content $logErr -Raw } else { "Unknown startup error" }
-        throw "Failed to start MITRA server: $errText"
+        throw "Failed to start MITRA 7 dev server: $errText"
     }
 }
 
 $Url = "http://127.0.0.1:$Port/" + $(if ($Mini) { "?mode=mini" } else { "" })
-$WinSize = if ($Mini) { "420,440" } else { "1340,820" }
-
-# Prefer Edge or Chrome in native chromeless --app mode (WebGL2 + Web Speech API)
-$Candidates = @(
-    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
-    "${env:ProgramFiles}\Microsoft\Edge\Application\msedge.exe",
-    "${env:ProgramFiles}\Google\Chrome\Application\chrome.exe",
-    "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
-    "${env:LOCALAPPDATA}\Google\Chrome\Application\chrome.exe"
-)
-$Browser = $Candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-
-if ($Browser) {
-    $ProfileDir = Join-Path $env:LOCALAPPDATA "Mitra\AppProfile"
-    New-Item -ItemType Directory -Force -Path $ProfileDir | Out-Null
-    $args = @(
-        "--app=$Url",
-        "--window-size=$WinSize",
-        "--user-data-dir=$ProfileDir",
-        "--no-first-run",
-        "--disable-extensions"
-    )
-    Start-Process -FilePath $Browser -ArgumentList $args
-} else {
-    Start-Process $Url
-}
-
-Write-Host "MITRA 6 (Windows) launched at $Url"
+Start-Process $Url
+Write-Host "MITRA 7 (Windows dev server) launched at $Url"

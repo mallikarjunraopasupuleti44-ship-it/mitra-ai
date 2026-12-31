@@ -1,0 +1,23 @@
+# MITRA 7 — Optional Enhanced Voice & Multilingual Speech Stack
+# WARNING: Several packages below pull PyTorch (~1-2.5 GB).
+# Review licenses & disk space before installing.
+
+# Optional custom wake-word engine (requires a compatible trained .onnx model)
+# openwakeword>=0.6.0
+
+# Optional local English neural TTS (hexgrad/Kokoro-82M, Apache-2.0)
+# kokoro>=0.9.2
+# soundfile>=0.12.1
+
+# Optional local Telugu neural TTS (ai4bharat/indic-parler-tts)
+# Verify model card & license at https://huggingface.co/ai4bharat/indic-parler-tts
+# parler-tts
+# transformers>=4.46
+# torch>=2.2
+
+# Optional Telugu Conformer STT adapter (AI4Bharat IndicConformer)
+# NOTE: On Windows, nemo_toolkit often works best inside an isolated WSL2 env.
+# See docs/MITRA7_MODELS.md before installing.
+
+# Optional online edge-tts fallback (disabled by default in local-only mode)
+edge-tts>=6.1,<8.0

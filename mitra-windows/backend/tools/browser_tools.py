@@ -9,6 +9,18 @@ import urllib.request
 from typing import Any
 
 from ..core import MitraProblem
+from ..security_engine import detect_prompt_injection, validate_external_url
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Validate every HTTP redirect target against SSRF policy (not just the first URL)."""
+
+    def __init__(self, allow_local_dev: bool = False) -> None:
+        self.allow_local_dev = allow_local_dev
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        validate_external_url(newurl, allow_local_dev=self.allow_local_dev)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _strip_html(raw: str) -> str:
@@ -74,40 +86,56 @@ def web_search(query: str, max_results: int = 6) -> list[dict[str, str]]:
     return results
 
 
-def read_webpage(url: str, max_chars: int = 8000, headed: bool = False) -> dict[str, Any]:
-    u = (url or "").strip()
-    if not (u.startswith("http://") or u.startswith("https://")):
-        raise MitraProblem("Only http:// and https:// URLs are allowed.")
+def read_webpage(url: str, max_chars: int = 8000, headed: bool = False, allow_local_dev: bool = False) -> dict[str, Any]:
+    u = validate_external_url(url, allow_local_dev=allow_local_dev)
     try:
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=not headed)
             page = browser.new_page()
+            # Block unauthorized redirects/subresources pointing to private/loopback networks
+            def _route_guard(route: Any) -> None:
+                try:
+                    validate_external_url(route.request.url, allow_local_dev=allow_local_dev, resolve_dns=False)
+                    route.continue_()
+                except Exception:
+                    route.abort()
+
+            page.route("**/*", _route_guard)
             page.goto(u, wait_until="domcontentloaded", timeout=20000)
+            final_url = validate_external_url(page.url, allow_local_dev=allow_local_dev)
             title = page.title()
-            text = (page.inner_text("body") or "").strip()
+            text = (page.inner_text("body") or "").strip()[:max_chars]
             browser.close()
-            return {"url": u, "title": title, "content": text[:max_chars]}
+            warnings = detect_prompt_injection(text)
+            return {"url": final_url, "title": title, "content": text, "untrusted": True, "injectionWarnings": warnings}
+    except MitraProblem:
+        raise
     except Exception:
         pass
 
-    req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 MITRA/6.0"})
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    opener = urllib.request.build_opener(_SafeRedirectHandler(allow_local_dev=allow_local_dev))
+    req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 MITRA/7.0"})
+    with opener.open(req, timeout=15) as resp:
+        final_url = validate_external_url(resp.geturl(), allow_local_dev=allow_local_dev)
         raw = resp.read().decode("utf-8", errors="replace")
     m_title = re.search(r"<title[^>]*>(.*?)</title>", raw, re.IGNORECASE | re.DOTALL)
-    title = _strip_html(m_title.group(1)) if m_title else u
-    return {"url": u, "title": title, "content": _strip_html(raw)[:max_chars]}
+    title = _strip_html(m_title.group(1)) if m_title else final_url
+    clean_text = _strip_html(raw)[:max_chars]
+    warnings = detect_prompt_injection(clean_text)
+    return {"url": final_url, "title": title, "content": clean_text, "untrusted": True, "injectionWarnings": warnings}
 
 
-def fill_and_submit_form(url: str, fields: dict[str, str], submit_selector: str = "") -> str:
+def fill_and_submit_form(url: str, fields: dict[str, str], submit_selector: str = "", allow_local_dev: bool = False) -> str:
     """High-risk Playwright form filler (caller MUST obtain user approval before invoking)."""
+    safe_url = validate_external_url(url, allow_local_dev=allow_local_dev)
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=False)
         page = browser.new_page()
-        page.goto(url, wait_until="domcontentloaded", timeout=20000)
+        page.goto(safe_url, wait_until="domcontentloaded", timeout=20000)
         for selector, val in (fields or {}).items():
             page.fill(selector, str(val))
         if submit_selector:

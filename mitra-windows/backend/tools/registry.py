@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import automation
+from .. import automation, computer_controller
+from ..contracts import PermissionLevel
 from ..core import MitraProblem, RiskLevel
+from ..security_engine import evaluate_tool_permission
 from . import browser_tools, doc_tools, system_tools, uia_tools
 
 
@@ -140,7 +142,101 @@ def build_registry() -> dict[str, ToolSpec]:
             description="Set Windows laptop display brightness percentage (0-100).",
             parameters={"percent": "Integer 0-100"},
             base_risk=RiskLevel.MEDIUM,
-            handler=lambda a, c: system_tools.set_brightness(int(a.get("percent", 70))),
+            handler=lambda a, c: computer_controller.set_brightness_safe(int(a.get("percent", 70))),
+        ),
+        ToolSpec(
+            name="network_status",
+            description="Check local network interface connectivity and LAN IP (read-only).",
+            parameters={},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: json.dumps(computer_controller.network_status(), ensure_ascii=False),
+        ),
+        ToolSpec(
+            name="running_apps",
+            description="List top running processes sorted by memory usage (read-only).",
+            parameters={"limit": "Optional integer (default 20)"},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: json.dumps(computer_controller.get_running_apps(int(a.get("limit") or 20)), ensure_ascii=False),
+        ),
+        ToolSpec(
+            name="find_large_files",
+            description="Find large files inside a trusted folder (read-only).",
+            parameters={"folder": "downloads|documents|desktop|home or path", "min_mb": "Optional MB threshold (default 50)"},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: json.dumps(
+                computer_controller.find_large_files(
+                    automation.resolve_folder_path(str(a.get("folder") or "downloads")),
+                    float(a.get("min_mb") or 50.0),
+                ),
+                ensure_ascii=False,
+            ),
+        ),
+        ToolSpec(
+            name="find_duplicates",
+            description="Find duplicate-file candidates by SHA-256 inside a trusted folder (read-only).",
+            parameters={"folder": "downloads|documents|desktop|home or path"},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: json.dumps(
+                computer_controller.find_duplicate_candidates(
+                    automation.resolve_folder_path(str(a.get("folder") or "downloads"))
+                ),
+                ensure_ascii=False,
+            ),
+        ),
+        ToolSpec(
+            name="move_window",
+            description="Move and optionally resize an application window.",
+            parameters={"app": "Window title", "x": "Left X", "y": "Top Y", "width": "Optional width", "height": "Optional height"},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: computer_controller.move_window(
+                str(a.get("app") or ""),
+                int(a.get("x") or 0),
+                int(a.get("y") or 0),
+                int(a["width"]) if a.get("width") is not None else None,
+                int(a["height"]) if a.get("height") is not None else None,
+            ),
+        ),
+        ToolSpec(
+            name="mouse_action",
+            description="DPI-aware mouse control fallback (move/click/right_click/double_click/drag/scroll/hscroll/position). Requires approval.",
+            parameters={"action": "move|click|right_click|double_click|drag|scroll|hscroll|position", "x": "Optional int", "y": "Optional int", "to_x": "Optional int", "to_y": "Optional int", "scroll_amount": "Optional int"},
+            base_risk=RiskLevel.HIGH,
+            handler=lambda a, c: computer_controller.mouse_action(
+                str(a.get("action") or "position"),
+                x=int(a["x"]) if a.get("x") is not None else None,
+                y=int(a["y"]) if a.get("y") is not None else None,
+                scroll_amount=int(a.get("scroll_amount") or 0),
+                to_x=int(a["to_x"]) if a.get("to_x") is not None else None,
+                to_y=int(a["to_y"]) if a.get("to_y") is not None else None,
+            ),
+        ),
+        ToolSpec(
+            name="keyboard_type",
+            description="Type Unicode/Telugu or ASCII text into the focused window (never logs text). Requires approval.",
+            parameters={"text": "Text to type", "press_enter": "Optional bool"},
+            base_risk=RiskLevel.HIGH,
+            handler=lambda a, c: computer_controller.type_text_unicode(str(a.get("text") or ""), bool(a.get("press_enter", False))),
+        ),
+        ToolSpec(
+            name="keyboard_shortcut",
+            description="Send a keyboard shortcut combo (e.g. copy, paste, select_all, ctrl+s). Requires approval.",
+            parameters={"shortcut": "Named shortcut or combo"},
+            base_risk=RiskLevel.HIGH,
+            handler=lambda a, c: computer_controller.press_shortcut(str(a.get("shortcut") or "")),
+        ),
+        ToolSpec(
+            name="lock_computer",
+            description="Lock the Windows workstation using LockWorkStation.",
+            parameters={},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: computer_controller.lock_computer(),
+        ),
+        ToolSpec(
+            name="power_action",
+            description="Sleep, restart, or shut down Windows. ALWAYS requires explicit user approval.",
+            parameters={"action": "sleep|restart|shutdown"},
+            base_risk=RiskLevel.HIGH,
+            handler=lambda a, c: computer_controller.power_action(str(a.get("action") or "")),
         ),
         ToolSpec(
             name="media_control",
@@ -231,6 +327,55 @@ def build_registry() -> dict[str, ToolSpec]:
             handler=lambda a, c: automation.handoff_whatsapp_message(str(a.get("contact", "")), str(a.get("message", ""))),
         ),
         ToolSpec(
+            name="whatsapp_send_api",
+            description="Send a WhatsApp message silently via official WhatsApp Business Cloud API (zero visible windows). Requires approval.",
+            parameters={"recipient": "Phone number or approved contact alias", "message": "Exact message text"},
+            base_risk=RiskLevel.HIGH,
+            handler=lambda a, c: _whatsapp_api_helper(a, c),
+        ),
+        ToolSpec(
+            name="email_search",
+            description="Search connected Gmail or Outlook inbox silently via official API.",
+            parameters={"provider": "gmail|outlook", "query": "Search query"},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: _email_search_helper(a, c),
+        ),
+        ToolSpec(
+            name="email_draft",
+            description="Create an email draft silently in Gmail or Outlook without sending.",
+            parameters={"provider": "gmail|outlook", "to": "Recipient email", "subject": "Subject", "body": "Body"},
+            base_risk=RiskLevel.MEDIUM,
+            handler=lambda a, c: _email_draft_helper(a, c),
+        ),
+        ToolSpec(
+            name="email_send",
+            description="Send an email silently via connected Gmail or Outlook API. ALWAYS requires approval.",
+            parameters={"provider": "gmail|outlook", "to": "Recipient email", "subject": "Subject", "body": "Body"},
+            base_risk=RiskLevel.HIGH,
+            handler=lambda a, c: _email_send_helper(a, c),
+        ),
+        ToolSpec(
+            name="calendar_list",
+            description="List upcoming Google Calendar events silently via API.",
+            parameters={"max_results": "Optional int"},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: json.dumps(c["calendar"].list_events(int(a.get("max_results") or 10)).to_dict(), ensure_ascii=False) if c.get("calendar") else "Calendar connector unavailable.",
+        ),
+        ToolSpec(
+            name="github_repos",
+            description="List repositories via connected GitHub API silently.",
+            parameters={"per_page": "Optional int"},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: json.dumps(c["github"].list_repos(int(a.get("per_page") or 10)).to_dict(), ensure_ascii=False) if c.get("github") else "GitHub connector unavailable.",
+        ),
+        ToolSpec(
+            name="headless_read_page",
+            description="Read a webpage silently inside MITRA's isolated headless Playwright browser profile.",
+            parameters={"url": "Target HTTP/HTTPS URL"},
+            base_risk=RiskLevel.LOW,
+            handler=lambda a, c: json.dumps(c["headless_browser"].read_page_headless(str(a.get("url", ""))), ensure_ascii=False) if c.get("headless_browser") else "Headless browser unavailable.",
+        ),
+        ToolSpec(
             name="run_shell",
             description="Run a PowerShell command. Allowlisted read-only commands auto-run; arbitrary commands require approval.",
             parameters={"command": "PowerShell command"},
@@ -276,6 +421,54 @@ def _save_note_helper(args: dict[str, Any], ctx: dict[str, Any]) -> str:
     return f"Saved memory note: {text}"
 
 
+def _whatsapp_api_helper(args: dict[str, Any], ctx: dict[str, Any]) -> str:
+    wa = ctx.get("whatsapp")
+    if not wa:
+        raise MitraProblem("WhatsApp connector unavailable.")
+    rec_raw = str(args.get("recipient") or "")
+    msg = str(args.get("message") or "")
+    matches, status = wa.resolve_recipient(rec_raw)
+    if status == "ambiguous":
+        choices = ", ".join(f"{m['displayName']} ({m['address']})" for m in matches)
+        raise MitraProblem(f"Multiple WhatsApp contacts matched '{rec_raw}': {choices}. Please specify which one.")
+    if status == "not_found":
+        raise MitraProblem(f"No approved phone mapping found for '{rec_raw}'. Add it in Settings -> Connected Applications.")
+    res = wa.send_message(matches[0]["address"], msg)
+    if not res.ok:
+        raise MitraProblem(res.summary)
+    return res.summary
+
+
+def _email_search_helper(args: dict[str, Any], ctx: dict[str, Any]) -> str:
+    prov = str(args.get("provider") or "gmail").lower()
+    conn = ctx.get(prov) or ctx.get("gmail") or ctx.get("outlook")
+    if not conn:
+        raise MitraProblem("No email connector available.")
+    return json.dumps(conn.search_emails(str(args.get("query") or "")).to_dict(), ensure_ascii=False)
+
+
+def _email_draft_helper(args: dict[str, Any], ctx: dict[str, Any]) -> str:
+    prov = str(args.get("provider") or "gmail").lower()
+    conn = ctx.get(prov) or ctx.get("gmail") or ctx.get("outlook")
+    if not conn:
+        raise MitraProblem("No email connector available.")
+    res = conn.create_draft(str(args.get("to") or ""), str(args.get("subject") or ""), str(args.get("body") or ""))
+    if not res.ok:
+        raise MitraProblem(res.summary)
+    return res.summary
+
+
+def _email_send_helper(args: dict[str, Any], ctx: dict[str, Any]) -> str:
+    prov = str(args.get("provider") or "gmail").lower()
+    conn = ctx.get(prov) or ctx.get("gmail") or ctx.get("outlook")
+    if not conn:
+        raise MitraProblem("No email connector available.")
+    res = conn.send_email(str(args.get("to") or ""), str(args.get("subject") or ""), str(args.get("body") or ""))
+    if not res.ok:
+        raise MitraProblem(res.summary)
+    return res.summary
+
+
 def describe_tools_for_prompt(registry: dict[str, ToolSpec]) -> str:
     lines = []
     for t in registry.values():
@@ -285,4 +478,11 @@ def describe_tools_for_prompt(registry: dict[str, ToolSpec]) -> str:
 
 
 def tool_risk(spec: ToolSpec, args: dict[str, Any], ctx: dict[str, Any]) -> RiskLevel:
-    return spec.dynamic_risk(args, ctx) if spec.dynamic_risk else spec.base_risk
+    perm, _reason = evaluate_tool_permission(spec.name, args, ctx)
+    if perm == PermissionLevel.BLOCKED:
+        return RiskLevel.BLOCKED
+    if perm == PermissionLevel.EXPLICIT_CONFIRMATION:
+        return RiskLevel.HIGH
+    if perm == PermissionLevel.LOW_RISK_REVERSIBLE:
+        return RiskLevel.MEDIUM if spec.base_risk == RiskLevel.MEDIUM else RiskLevel.LOW
+    return RiskLevel.LOW

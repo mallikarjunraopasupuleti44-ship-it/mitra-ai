@@ -9,16 +9,31 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from . import automation, ollama_client, secrets_store
+from . import automation, computer_controller, ollama_client, secrets_store
 from .agent_engine import AgentEngine
+from .background_executor import BackgroundExecutor
+from .connection_manager import ConnectionManager
+from .connectors import CalendarConnector, GitHubConnector, GmailConnector, OutlookConnector, WhatsAppConnector
 from .context_engine import ContextEngine
+from .contracts import CancellationToken, MemoryCategory, ProactiveAlert
 from .core import ALL_PIPELINE_STAGES, MitraProblem, PipelineStage, RiskLevel, clean
+from .event_bus import EventBus
+from .execution_router import ExecutionRouter, ExecutionStrategy, parse_execution_mode
+from .feedback_engine import FeedbackEngine
+from .headless_browser import HeadlessBrowserEngine
+from .intelligence_core import IntelligenceCore
 from .intent_engine import parse_intents
+from .model_manager import ModelManager
+from .performance_manager import PerformanceManager
 from .personality import PersonalityEngine
+from .proactive_engine import ProactiveEngine
+from .screen_awareness import ScreenAwarenessEngine
+from .security_engine import ApprovalManager, redact_secrets
+from .semantic_memory import SemanticMemory
 from .store import Store
 from .task_planner import PlannedStep, TaskPlan, build_plan, needs_user_approval
 from .task_runner import TaskRunner
-from .tools import uia_tools
+from .tools import system_tools, uia_tools
 from .tutor import Tutor
 from .voice_engine import NativeVoiceEngine
 
@@ -33,6 +48,38 @@ class Assistant:
 
         self._lock = threading.RLock()
         self._listeners: list[Callable[[dict[str, Any]], None]] = []
+        self.events = EventBus()
+
+        # MITRA 7 subsystems (local-first, zero mandatory cloud APIs)
+        self.perf = PerformanceManager(profile=self.store.preference("resource_profile") or "balanced")
+        self.models = ModelManager(self.perf)
+        self.memory = SemanticMemory(self.store)
+        self.feedback = FeedbackEngine(self.store, self.memory)
+        self.approvals = ApprovalManager(default_ttl_seconds=180.0)
+        self.execution_mode: str = parse_execution_mode(self.store.preference("execution_mode")).value
+        self.bg_executor = BackgroundExecutor(max_workers=4, on_update=lambda _j: self._emit_fast("bg_job", {"job": _j}))
+        self.connections = ConnectionManager(self.store)
+        self.headless_browser = HeadlessBrowserEngine()
+        self.whatsapp = WhatsAppConnector(self.connections)
+        self.gmail = GmailConnector(self.connections)
+        self.outlook = OutlookConnector(self.connections)
+        self.calendar = CalendarConnector(self.connections)
+        self.github = GitHubConnector(self.connections)
+        self.screen = ScreenAwarenessEngine(enabled=(self.store.preference("screen_awareness") or "0") == "1")
+        self.intelligence = IntelligenceCore(self.models, self.memory, self.personality, self.perf)
+        self.personality.configure(
+            user_name=self.store.preference("user_name") or "",
+            tone=self.store.preference("personality_tone") or "Balanced",
+            response_length=self.store.preference("response_length") or "Concise",
+            greeting_enabled=(self.store.preference("greeting_enabled") or "1") == "1",
+        )
+        self._active_cancel = CancellationToken()
+        self.proactive = ProactiveEngine(
+            store=self.store,
+            on_alert=self._handle_proactive_alert,
+            enabled=(self.store.preference("proactive_enabled") or "1") == "1",
+        )
+        self.proactive.focus_mode = (self.store.preference("focus_mode") or "0") == "1"
 
         # Core state
         self.turns: list[dict[str, Any]] = []
@@ -50,11 +97,9 @@ class Assistant:
         self.timeline: list[str] = []
         self.warning: str | None = None
 
-        # Pending confirmation dialog state
+        # Pending confirmation dialog state (backed by task-bound expiring ApprovalManager)
         self._review: dict[str, Any] | None = None
-        self._review_event = threading.Event()
-        self._review_decision = False
-        self._review_edits: dict[str, Any] = {}
+        self._active_approval_id: str | None = None
 
         # Workspace undo stacks
         self.project: str = self.store.preference("active_project") or ""
@@ -65,6 +110,8 @@ class Assistant:
         # Preferences
         self.language: str = self.store.preference("preferred_language") or "Match me"
         self.mode: str = self.store.preference("personality_mode") or "Automatic"
+        saved_cm = (self.store.preference("control_mode") or "operator").lower()
+        self.control_mode: str = saved_cm if saved_cm in ("assistant", "operator", "autonomous") else "operator"
         self.direct_apps: bool = (self.store.preference("direct_apps") or "1") == "1"
         self.auto_open: bool = (self.store.preference("auto_open") or "1") == "1"
         self.use_notes: bool = (self.store.preference("use_notes") or "1") == "1"
@@ -86,6 +133,13 @@ class Assistant:
                 "llm_provider": self.llm_provider,
                 "llm_model": self.cloud_model if self.llm_provider != "ollama" else self.ollama_model,
                 "on_undo_moves": lambda undo: self.undo_moves_stack.append(undo),
+                "connections": self.connections,
+                "headless_browser": self.headless_browser,
+                "whatsapp": self.whatsapp,
+                "gmail": self.gmail,
+                "outlook": self.outlook,
+                "calendar": self.calendar,
+                "github": self.github,
             },
             on_update=lambda: self._emit("state"),
             request_approval=lambda title, detail, tool_name, args: self._request_approval(
@@ -116,16 +170,33 @@ class Assistant:
         if saved_mic:
             self.voice_engine.preferred_device = saved_mic
 
+        self.proactive.start()
+
         # Start local reminder scheduler
         self._stop_bg = False
+        self._shutting_down = False
         self._reminder_thread = threading.Thread(target=self._reminder_loop, daemon=True)
         self._reminder_thread.start()
 
+    def _handle_proactive_alert(self, alert: ProactiveAlert) -> None:
+        if getattr(self, "_shutting_down", False):
+            return
+        self.events.publish("proactive_alert", alert.to_dict(), source="proactive")
+        automation.notify_windows(f"MITRA 7 · {alert.title}", alert.message)
+        self._add_turn("Mitra", f"[{alert.title}] {alert.message}", badge="PROACTIVE")
+        self._emit_fast("proactive_alert", {"alert": alert.to_dict()})
+
     def shutdown(self) -> None:
+        self._shutting_down = True
         self._stop_bg = True
+        self.cancelled = True
+        self._active_cancel.cancel("Shutdown")
+        self.proactive.stop()
         self.voice_engine.stop()
+        self.bg_executor.shutdown()
         self.task_runner.shutdown()
-        self._review_event.set()
+        self.approvals.cancel_all()
+        time.sleep(0.05)
         self.store.close()
 
     def subscribe(self, fn: Callable[[dict[str, Any]], None]) -> None:
@@ -139,6 +210,8 @@ class Assistant:
 
     def _emit_fast(self, event_type: str, extra: dict[str, Any] | None = None) -> None:
         """Emit high-frequency telemetry/voice events without running a full workspace snapshot."""
+        if getattr(self, "_shutting_down", False):
+            return
         payload: dict[str, Any] = {"type": event_type}
         if extra:
             payload.update(extra)
@@ -151,7 +224,13 @@ class Assistant:
                 pass
 
     def _emit(self, event_type: str = "state", extra: dict[str, Any] | None = None) -> None:
-        payload = {"type": event_type, "state": self.snapshot()}
+        if getattr(self, "_shutting_down", False):
+            return
+        try:
+            snap = self.snapshot()
+        except Exception:
+            return
+        payload = {"type": event_type, "state": snap}
         if extra:
             payload.update(extra)
         with self._lock:
@@ -165,6 +244,8 @@ class Assistant:
     def _refresh_ollama_async(self) -> None:
         def worker() -> None:
             info = ollama_client.list_models()
+            if getattr(self, "_shutting_down", False):
+                return
             with self._lock:
                 self._ollama_info = info
                 if not self.ollama_model and info["models"]:
@@ -226,40 +307,62 @@ class Assistant:
         reminder: bool = False,
         reminder_title: str = "",
         reminder_due: str = "",
+        task_id: str = "interactive",
+        step_id: str = "",
+        action: str = "confirm",
+        args: dict[str, Any] | None = None,
     ) -> tuple[bool, dict[str, Any]]:
-        self._review_event.clear()
-        self._review_decision = False
-        self._review_edits = {}
-        self._review = {
-            "id": str(uuid.uuid4()),
-            "title": title,
-            "detail": detail,
-            "approveLabel": approve_label,
-            "whatsAppRecipient": whatsapp_recipient,
-            "whatsAppMessage": whatsapp_message,
-            "reminder": reminder,
-            "reminderTitle": reminder_title,
-            "reminderDue": reminder_due,
-        }
+        binding = self.approvals.create(
+            task_id=task_id,
+            step_id=step_id or str(uuid.uuid4()),
+            action=action,
+            args=args or {},
+            title=title,
+            detail=detail,
+            ttl_seconds=180.0,
+        )
+        with self._lock:
+            self._active_approval_id = binding.approval_id
+            self._review = {
+                "id": binding.approval_id,
+                "taskId": binding.task_id,
+                "stepId": binding.step_id,
+                "action": binding.action,
+                "expiresAt": round(binding.expires_at, 3),
+                "title": binding.title,
+                "detail": binding.detail,
+                "approveLabel": approve_label,
+                "whatsAppRecipient": whatsapp_recipient,
+                "whatsAppMessage": whatsapp_message,
+                "reminder": reminder,
+                "reminderTitle": reminder_title,
+                "reminderDue": reminder_due,
+            }
         self._emit("state")
-        self._review_event.wait(timeout=300)
-        approved = self._review_decision and not self.cancelled
-        edits = dict(self._review_edits)
-        self._review = None
+        approved, edits = self.approvals.wait(binding.approval_id, timeout=180.0)
+        with self._lock:
+            if self._active_approval_id == binding.approval_id:
+                self._active_approval_id = None
+                self._review = None
         self._emit("state")
-        return approved, edits
+        return approved and not self.cancelled, edits
 
-    def respond_approval(self, approved: bool, edits: dict[str, Any] | None = None) -> None:
-        self._review_decision = bool(approved)
-        self._review_edits = edits or {}
-        self._review_event.set()
+    def respond_approval(self, approved: bool, edits: dict[str, Any] | None = None, approval_id: str | None = None) -> bool:
+        target_id = approval_id or self._active_approval_id
+        if not target_id:
+            return False
+        return self.approvals.respond(target_id, bool(approved), edits=edits or {})
 
     def stop(self) -> None:
         self.cancelled = True
-        self._review_decision = False
-        self._review_event.set()
+        self._active_cancel.cancel("Emergency stop.")
+        self.approvals.cancel_all()
+        self.voice_engine.emergency_stop()
+        self.bg_executor.cancel_all()
+        self.task_runner.cancel_all()
         self.running = False
         self.current_stage = None
+        self.events.publish("emergency_stop", {}, source="assistant")
         self._emit("state")
 
     def clear_conversation(self) -> None:
@@ -276,6 +379,10 @@ class Assistant:
             self.language = value
         elif key == "personality_mode":
             self.mode = value
+        elif key == "control_mode":
+            self.control_mode = value.lower() if value.lower() in ("assistant", "operator", "autonomous") else "operator"
+        elif key == "execution_mode":
+            self.execution_mode = parse_execution_mode(value).value
         elif key == "direct_apps":
             self.direct_apps = value == "1"
         elif key == "auto_open":
@@ -297,6 +404,22 @@ class Assistant:
             self.selected_file = None
         elif key == "mic_device":
             self.voice_engine.set_input_device(value)
+        elif key == "resource_profile":
+            self.perf.set_profile(value)
+        elif key == "screen_awareness":
+            self.screen.set_enabled(value == "1")
+        elif key == "proactive_enabled":
+            self.proactive.configure(enabled=value == "1")
+        elif key == "focus_mode":
+            self.proactive.configure(focus_mode=value == "1")
+        elif key == "user_name":
+            self.personality.configure(user_name=value, tone=self.personality.tone, response_length=self.personality.response_length, greeting_enabled=self.personality.greeting_enabled)
+        elif key == "personality_tone":
+            self.personality.configure(user_name=self.personality.user_name, tone=value, response_length=self.personality.response_length, greeting_enabled=self.personality.greeting_enabled)
+        elif key == "response_length":
+            self.personality.configure(user_name=self.personality.user_name, tone=self.personality.tone, response_length=value, greeting_enabled=self.personality.greeting_enabled)
+        elif key == "greeting_enabled":
+            self.personality.configure(user_name=self.personality.user_name, tone=self.personality.tone, response_length=self.personality.response_length, greeting_enabled=value == "1")
         self.store.set_preference(key, value)
         self._emit("state")
 
@@ -318,12 +441,14 @@ class Assistant:
         with self._lock:
             self.running = True
             self.cancelled = False
-            self.active_mission_query = query
+            self._active_cancel.reset()
+            self.active_mission_query = redact_secrets(query)
             self.active_step_index = 0
             self.progress_fraction = 0.0
             self.last_run_failed = False
             self.last_error = ""
             self.timeline = []
+        t_cmd_start = time.perf_counter()
         self._add_turn("You", query, badge="VOICE" if source == "voice" else None)
         self._set_stage(PipelineStage.TEXT_NORMALIZATION)
 
@@ -356,7 +481,44 @@ class Assistant:
                 if step.risk == RiskLevel.BLOCKED:
                     raise MitraProblem(step.detail)
 
-                # Pre-check standard app status before approval decision
+                # Enforce 3 Computer Control Modes (never bypasses security_engine!)
+                _SIDE_EFFECT_ACTIONS = {
+                    "openApp", "openFolder", "openInBrowser", "openInApp", "browserAction",
+                    "volume", "mediaControl", "showDesktop", "createFolder", "createDocument",
+                    "organizeFolder", "undoMoves", "undoCodeEdit", "runProjectCommand",
+                    "navigateMenu", "assignTask", "whatsAppOpenAndPrepare", "whatsAppSendApproved",
+                    "lockComputer", "powerAction", "takeScreenshot", "openPrevious", "closeApp", "switchWindow",
+                }
+                if self.control_mode == "assistant" and step.action in _SIDE_EFFECT_ACTIONS:
+                    hint = (
+                        f"Assistant Mode is active (read/suggest only). I did not execute '{step.title}'. "
+                        "Switch to Operator Mode or Autonomous Mode in Settings (or top bar) to let me operate your PC."
+                    )
+                    last_reply = hint
+                    self._add_turn("Mitra", hint, badge="SUGGESTED")
+                    self.timeline.append(f"Suggested · {step.title}")
+                    self._emit("state")
+                    continue
+                if self.control_mode == "operator" and step.action == "assignTask":
+                    approved_auto, _ = self._request_approval(
+                        title="Autonomous Task (Operator Mode)",
+                        detail=f"You are in Operator Mode. Approve queuing this multi-step autonomous task?\n\nGoal: {step.data.get('goal', '')}\n\n(Tip: Switch to Autonomous Mode to queue multi-step plans directly.)",
+                        approve_label="Approve & Queue",
+                        action="assignTask",
+                        args=dict(step.data),
+                    )
+                    if not approved_auto:
+                        self.timeline.append(f"Declined · {step.title}")
+                        raise MitraProblem(f"Declined autonomous task: {step.title}")
+
+                # Enforce API-first Background Execution policy (no silent switch to visible WhatsApp!)
+                if step.action == "openApp" and str(step.data.get("name", "")).lower() == "whatsapp":
+                    if any(s.action in ("whatsAppOpenAndPrepare", "whatsAppSendApproved") for s in plan.steps):
+                        # Skip launching visible WhatsApp window upfront; API connector runs silently first
+                        if self.whatsapp.is_connected() or self.execution_mode != "interactive":
+                            self.timeline.append("Background-first · skipped visible WhatsApp launch")
+                            self.progress_fraction = (idx + 1) / total
+                            continue
                 resolved_app = None
                 std_app = False
                 if step.action == "openApp":
@@ -417,6 +579,7 @@ class Assistant:
         finally:
             self.running = False
             self.outcome_time = time.time()
+            self.perf.record_latency("command", (time.perf_counter() - t_cmd_start) * 1000.0)
             self._set_stage(PipelineStage.VOICE_RESPONSE)
             if last_reply:
                 self._speak(last_reply, failed=failed, lang=lang)
@@ -425,6 +588,15 @@ class Assistant:
 
     def _prompt_step_approval(self, step: PlannedStep, lang: str) -> tuple[bool, dict[str, Any]]:
         d = step.data
+        if step.action == "powerAction":
+            act = str(d.get("action") or "sleep")
+            return self._request_approval(
+                title=f"Confirm {act.title()}",
+                detail=f"Are you sure you want to {act} this Windows PC? Active unsaved work may be interrupted.",
+                approve_label=f"Confirm {act.title()}",
+                action="powerAction",
+                args={"action": act},
+            )
         if step.action == "whatsAppSendApproved":
             contact = d["contact"]
             msg = d["message"]
@@ -645,11 +817,75 @@ class Assistant:
             return f"Queued autonomous task #{task['id']}: \"{task['title']}\". Track live progress in ACTIVE TASK / Automation.", "VERIFIED", None
         if k == "whatsAppOpenAndPrepare":
             self.context.last_contact = d["contact"]
+            if self.whatsapp.is_connected():
+                matches, st = self.whatsapp.resolve_recipient(d["contact"])
+                if st == "ambiguous":
+                    opts = ", ".join(f"{m['displayName']} ({m['address']})" for m in matches)
+                    return f"Multiple contacts matched '{d['contact']}': {opts}. Please specify which contact.", None, None
+                if st == "unique_mapping" or st == "exact_phone":
+                    return f"Prepared background WhatsApp Business API message for {matches[0]['displayName']} ({matches[0]['address']}).", "VERIFIED", None
+                return f"WhatsApp Business API is connected, but no approved phone mapping exists for '{d['contact']}'. Add it in Settings → Connected Applications.", None, None
+            if self.execution_mode == "background_only":
+                return (
+                    "WhatsApp Business API is not connected (Meta provides no official personal-account API), "
+                    "and Execution Mode is BACKGROUND ONLY — so no visible WhatsApp window was opened."
+                ), "ERROR", None
+            if self.execution_mode == "background_first":
+                return (
+                    "No official WhatsApp Business API account is connected (personal WhatsApp has no official background API). "
+                    "Prepared draft only — I will ask permission before opening any visible window."
+                ), None, None
             msg = automation.prepare_whatsapp_draft(d["contact"], d.get("message"))
             return msg, "VERIFIED", None
         if k == "whatsAppSendApproved":
+            avail = [ExecutionStrategy.OFFICIAL_API] if self.whatsapp.is_connected() else [ExecutionStrategy.VISIBLE_AUTOMATION]
+            decision = ExecutionRouter.select(
+                avail,
+                mode=self.execution_mode,
+                visible_approved=(self.execution_mode == "interactive"),
+                operation_label=f"WhatsApp message to {d['contact']}",
+            )
+            if decision.strategy == ExecutionStrategy.OFFICIAL_API:
+                matches, st = self.whatsapp.resolve_recipient(d["contact"])
+                if st == "ambiguous":
+                    opts = ", ".join(f"{m['displayName']} ({m['address']})" for m in matches)
+                    raise MitraProblem(f"Multiple contacts match '{d['contact']}': {opts}. Please clarify before sending.")
+                if st == "not_found":
+                    raise MitraProblem(f"No approved phone mapping found for '{d['contact']}'. Add it in Settings → Connected Applications.")
+                res = self.whatsapp.send_message(matches[0]["address"], d["message"])
+                if not res.ok:
+                    raise MitraProblem(res.summary)
+                return res.summary, "VERIFIED", None
+            if not decision.allowed:
+                if decision.needs_visible_consent:
+                    ok_vis, _ = self._request_approval(
+                        title="No Background API — Allow Visible WhatsApp Draft?",
+                        detail=f"{decision.reason}\n\nRecipient: {d['contact']}\nMessage: {d['message']}",
+                        approve_label="Open Visible Draft",
+                        whatsapp_recipient=d["contact"],
+                        whatsapp_message=d["message"],
+                        action="whatsapp_visible_fallback",
+                        args={"contact": d["contact"], "message": d["message"]},
+                    )
+                    if not ok_vis:
+                        return "Cancelled — no visible window was opened.", None, None
+                    msg = automation.handoff_whatsapp_message(d["contact"], d["message"])
+                    return f"{self.personality.whatsapp_sent(d['contact'], lang)}\n{msg}", "VERIFIED", None
+                raise MitraProblem(decision.reason)
             msg = automation.handoff_whatsapp_message(d["contact"], d["message"])
             return f"{self.personality.whatsapp_sent(d['contact'], lang)}\n{msg}", "VERIFIED", None
+        if k == "checkEmails":
+            res = self.gmail.search_emails("") if self.gmail.is_connected() else self.outlook.search_emails("")
+            return res.summary, "VERIFIED" if res.ok else None, None
+        if k == "listCalendar":
+            res = self.calendar.list_events()
+            return res.summary, "VERIFIED" if res.ok else None, None
+        if k == "listGitHubRepos":
+            res = self.github.list_repos()
+            if not res.ok:
+                return res.summary, None, None
+            names = ", ".join(r["name"] for r in (res.data.get("repos") or [])[:8])
+            return f"{res.summary}\n{names}" if names else res.summary, "VERIFIED", None
         if k == "clarifyWhatsApp":
             return "Who should I message on WhatsApp, and what exact text should I prepare?", None, None
         if k == "reminder":
@@ -676,13 +912,88 @@ class Assistant:
             return f"Saved shortcut: \"{d['phrase']}\" → {d['command']}", "VERIFIED", None
         if k == "saveMemory":
             self.store.save_note(d["text"])
+            cat = MemoryCategory.PREFERENCE.value if "prefer" in d["text"].lower() else MemoryCategory.LONG_TERM_FACT.value
+            self.memory.remember(d["text"], category=cat, source="user", confirmed=True)
             return f"Remembered: {d['text']}", "VERIFIED", None
+        if k == "forgetMemory":
+            count = self.memory.forget_matching(d.get("query", ""))
+            # Also remove matching legacy notes
+            q_low = (d.get("query") or "").lower()
+            for n in self.store.notes():
+                if any(tok in n["text"].lower() for tok in q_low.split() if len(tok) >= 4):
+                    self.store.forget_note(n["id"])
+            return f"Removed {count} matching memory record(s) and derived index entries.", "VERIFIED", None
+        if k == "tellTime":
+            return self.intelligence.quick_time_reply(lang), "VERIFIED", None
+        if k == "systemStatus":
+            tel = automation.telemetry_snapshot()
+            focus = d.get("focus", "all")
+            batt = tel.get("batteryPercent")
+            batt_txt = f"{batt}% ({tel.get('powerSourceLabel', 'Battery')})" if batt is not None else "AC Power (no battery reported)"
+            if focus == "battery":
+                reply = f"మీ laptop battery {batt_txt}." if lang == "Telugu" else f"Battery is at {batt_txt}."
+            else:
+                cpu = tel.get("processCPUPercent", 0)
+                used = tel.get("systemUsedGiB", 0)
+                total = tel.get("systemTotalGiB", 0)
+                disk = tel.get("diskFreeGiB", self.perf.detect_hardware().get("diskFreeGiB", "—"))
+                reply = (
+                    f"CPU (MITRA): {cpu}%\n"
+                    f"RAM: {used} / {total} GiB\n"
+                    f"Battery: {batt_txt}\n"
+                    f"Disk Free: {disk} GiB"
+                )
+            return reply, "VERIFIED", None
+        if k == "createFolder":
+            parent = automation.resolve_folder_path(d.get("parent", "desktop"))
+            raw_name = clean(d.get("name") or "New Folder")
+            if not raw_name or any(ch in raw_name for ch in '<>:"/\\|?*') or ".." in raw_name:
+                raise MitraProblem("Invalid folder name.")
+            target = (parent / raw_name).resolve()
+            try:
+                target.relative_to(parent.resolve())
+            except ValueError as exc:
+                raise MitraProblem("Folder path escapes approved parent directory.") from exc
+            target.mkdir(parents=True, exist_ok=True)
+            if not target.is_dir():
+                raise MitraProblem(f"Could not create folder: {target}")
+            return f"Created folder: {target}", "VERIFIED", None
+        if k == "lockComputer":
+            return computer_controller.lock_computer(), "VERIFIED", None
+        if k == "powerAction":
+            return computer_controller.power_action(str(d.get("action") or "sleep")), "VERIFIED", None
+        if k == "mediaControl":
+            return system_tools.media_control(d.get("action", "play_pause")), "VERIFIED", None
+        if k == "showDesktop":
+            return system_tools.show_desktop(), "VERIFIED", None
+        if k == "explainScreen":
+            snap = self.screen.capture(max_layer=4, question=d.get("question", ""), force_allow=True, include_vision=self.use_ollama)
+            ctx_txt = self.screen.format_as_untrusted_context(snap)
+            self.context.last_screen_summary = f"{snap.foreground_app}: {snap.window_title}"
+            self.context.last_screen_ts = time.time()
+            target_lang = d.get("language") or lang
+            if self.use_ollama and self.models.resolve_model(self.ollama_model):
+                try:
+                    ans, mdl = self.intelligence.answer_local(
+                        query=d.get("question") or "Explain what is visible on my screen and highlight any errors.",
+                        model_pref=self.ollama_model,
+                        mode=self.mode,
+                        language=target_lang,
+                        user_name=self.personality.user_name,
+                        screen_context=ctx_txt,
+                        cancel_token=self._active_cancel,
+                    )
+                    return ans, f"SCREEN · {mdl}", None
+                except Exception:
+                    pass
+            summary = f"Active app: {snap.foreground_app}\nWindow: {snap.window_title}\nLayer: {snap.layer_used}\n\n{snap.ocr_text[:1800]}"
+            return summary, "VERIFIED", None
         if k == "openMemories":
-            notes = self.store.notes()
-            if not notes:
-                return "I don't have any saved notes yet. Opening Memory view.", None, "memory"
-            listing = "\n".join(f"• {n['text']}" for n in notes[:10])
-            return f"Saved memories ({len(notes)}):\n{listing}", "VERIFIED", "memory"
+            mems = self.memory.list_all()
+            if not mems:
+                return "I don't have any saved memories yet. Opening Memory view.", None, "memory"
+            listing = "\n".join(f"• [{m['category']}] {m['content']}" for m in mems[:12])
+            return f"Saved memories ({len(mems)}):\n{listing}", "VERIFIED", "memory"
         if k == "clearConversation":
             self.clear_conversation()
             return "Conversation cleared.", None, None
@@ -707,14 +1018,33 @@ class Assistant:
                 self.store.save_learning_progress(res["resolvedTopic"], res["nextStep"], False)
             return res["reply"], "STUDY", None
 
-        # Unsupported — optionally consult local Ollama if explicitly enabled
+        # Level 3: Local Ollama reasoning (NEVER falls back silently to cloud APIs)
         q_text = d.get("query") or norm["original"]
-        if self.use_ollama and self._ollama_info.get("available") and self.ollama_model:
+        if self.use_ollama and self.models.resolve_model(self.ollama_model):
             try:
-                ans = ollama_client.chat(q_text, model=self.ollama_model, mode=self.mode, language=lang)
-                return ans, f"OLLAMA · {self.ollama_model}", None
+                hist = [
+                    {"role": "assistant" if t["author"] != "You" else "user", "content": t["text"]}
+                    for t in self.turns[-8:-1]
+                ]
+                streamed_buf: list[str] = []
+
+                def _on_tok(tok: str) -> None:
+                    streamed_buf.append(tok)
+                    self._emit_fast("ai_token", {"token": tok, "text": "".join(streamed_buf)})
+
+                ans, chosen = self.intelligence.answer_local(
+                    query=q_text,
+                    model_pref=self.ollama_model,
+                    mode=self.mode,
+                    language=lang,
+                    user_name=self.personality.user_name,
+                    history=hist,
+                    cancel_token=self._active_cancel,
+                    on_token=_on_tok,
+                )
+                return ans, f"OLLAMA · {chosen}", None
             except Exception as exc:
-                return f"Local Ollama call failed ({exc}).\n\n{self.personality.unsupported_reply(q_text, self.mode, lang)}", None, None
+                return f"Local Ollama call failed ({redact_secrets(str(exc))}).\n\n{self.personality.unsupported_reply(q_text, self.mode, lang)}", None, None
         return self.personality.unsupported_reply(q_text, self.mode, lang), None, None
 
     def snapshot(self) -> dict[str, Any]:
@@ -744,6 +1074,13 @@ class Assistant:
             "hasCodeRestore": self.code_restore is not None,
             "language": self.language,
             "mode": self.mode,
+            "controlMode": self.control_mode,
+            "executionMode": self.execution_mode,
+            "connections": self.connections.list_connections(),
+            "contactMappings": self.connections.list_contacts(),
+            "connectorOps": self.connections.recent_operations(limit=20),
+            "backgroundJobs": self.bg_executor.list_jobs(20),
+            "headlessBrowser": self.headless_browser.status(),
             "directApps": self.direct_apps,
             "autoOpen": self.auto_open,
             "useNotes": self.use_notes,
@@ -757,9 +1094,23 @@ class Assistant:
             "tasks": self.store.list_tasks(30),
             "context": self.context.snapshot(),
             "notes": self.store.notes(),
+            "memories": self.memory.list_all()[:100],
+            "memoryStatus": self.memory.status(),
+            "suggestedPreferences": self.feedback.suggested_preferences(),
+            "screenAwareness": self.screen.status(),
+            "proactive": self.proactive.status(),
+            "modelManager": self.models.snapshot(),
+            "performance": self.perf.metrics_snapshot(),
+            "hardware": self.perf.detect_hardware(),
+            "approvalHistory": self.approvals.history(25),
+            "userName": self.personality.user_name,
+            "personalityTone": self.personality.tone,
+            "responseLength": self.personality.response_length,
             "projects": self.store.projects(),
             "aliases": self.store.aliases(),
             "audit": self.store.history(),
             "learningRecords": self.store.learning_progress(),
             "reminders": self.store.reminders(),
+            "version": "7.0",
+            "schemaVersion": self.store.schema_version(),
         }

@@ -1,0 +1,16 @@
+# MITRA 7 — Optional Local Vision & Semantic Embedding Stack
+# WARNING: Installing torch / sentence-transformers / pytesseract is optional
+# and large (~0.5–2 GB). Core MITRA 7 works offline WITHOUT these using:
+#   - Windows.Media.Ocr + UI Automation for screen understanding
+#   - Deterministic 256-dim multilingual blake2b n-gram vectors for memory
+#   - Ollama local vision models (moondream / qwen2.5vl) if pulled
+
+# Optional multilingual semantic embedding model (intfloat/multilingual-e5-small, ~470 MB weights)
+# sentence-transformers>=3.0,<4.0
+# torch>=2.2
+
+# Optional OCR wrapper (also requires Tesseract binary + eng/tel traineddata)
+# pytesseract>=0.3.10
+
+# Optional pointer automation (keep PyAutoGUI fail-safe enabled; MITRA prefers UIA first)
+# pyautogui>=0.9.54

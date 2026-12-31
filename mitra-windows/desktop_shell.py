@@ -95,7 +95,7 @@ class MitraAPI:
 
     # Core state & commands
     def get_health(self) -> dict[str, Any]:
-        return {"ok": True, "platform": "windows-native", "version": "6.0-native"}
+        return {"ok": True, "platform": "windows-native", "version": "7.0-native"}
 
     def get_state(self) -> dict[str, Any]:
         return self._a.snapshot()
@@ -122,9 +122,111 @@ class MitraAPI:
         self._a.stop()
         return {"ok": True}
 
-    def approve(self, approved: bool, edits: dict[str, Any] | None = None) -> dict[str, Any]:
-        self._a.respond_approval(bool(approved), edits=edits or {})
+    def approve(self, approved: bool, edits: dict[str, Any] | None = None, approval_id: str | None = None) -> dict[str, Any]:
+        ok = self._a.respond_approval(bool(approved), edits=edits or {}, approval_id=approval_id)
+        return {"ok": ok}
+
+    def emergency_stop(self) -> dict[str, Any]:
+        self._a.stop()
         return {"ok": True}
+
+    # MITRA 7 Semantic Memory, Feedback, Screen, Proactive, Model & Performance APIs
+    def memory_search(self, query: str, category: str | None = None) -> dict[str, Any]:
+        return {"results": self._a.memory.search(str(query), category=category or None)}
+
+    def memory_add(self, content: str, category: str = "long_term_fact") -> dict[str, Any]:
+        rec = self._a.memory.remember(str(content), category=str(category), source="user", confirmed=True)
+        self._a._emit("state")
+        return {"ok": True, "memory": rec}
+
+    def memory_delete(self, memory_id: int) -> dict[str, Any]:
+        ok = self._a.memory.delete(int(memory_id))
+        self._a._emit("state")
+        return {"ok": ok}
+
+    def memory_reset(self, category: str | None = None) -> dict[str, Any]:
+        count = self._a.memory.reset(category=category or None)
+        self._a._emit("state")
+        return {"ok": True, "deleted": count}
+
+    def memory_export(self) -> dict[str, Any]:
+        return self._a.memory.export()
+
+    def feedback_approve(self, memory_id: int) -> dict[str, Any]:
+        rec = self._a.feedback.approve_inference(int(memory_id))
+        self._a._emit("state")
+        return {"ok": True, "memory": rec}
+
+    def feedback_dismiss(self, memory_id: int) -> dict[str, Any]:
+        ok = self._a.feedback.dismiss_inference(int(memory_id))
+        self._a._emit("state")
+        return {"ok": ok}
+
+    def model_status(self) -> dict[str, Any]:
+        return self._a.models.snapshot()
+
+    def model_unload(self, tag: str = "") -> dict[str, Any]:
+        ok = self._a.models.unload_model(str(tag))
+        self._a._emit("state")
+        return {"ok": ok}
+
+    def screen_status(self) -> dict[str, Any]:
+        return self._a.screen.status()
+
+    def screen_set_enabled(self, enabled: bool) -> dict[str, Any]:
+        self._a.set_preference("screen_awareness", "1" if enabled else "0")
+        return self._a.screen.status()
+
+    def proactive_configure(self, options: dict[str, Any]) -> dict[str, Any]:
+        st = self._a.proactive.configure(**(options or {}))
+        self._a._emit("state")
+        return st
+
+    def set_resource_profile(self, profile: str) -> dict[str, Any]:
+        self._a.set_preference("resource_profile", str(profile))
+        return self._a.perf.config()
+
+    def set_control_mode(self, mode: str) -> dict[str, Any]:
+        m = str(mode or "operator").lower()
+        if m not in ("assistant", "operator", "autonomous"):
+            raise MitraProblem("Control mode must be assistant, operator, or autonomous.")
+        self._a.set_preference("control_mode", m)
+        return {"ok": True, "controlMode": self._a.control_mode}
+
+    def set_execution_mode(self, mode: str) -> dict[str, Any]:
+        m = str(mode or "background_first").lower()
+        if m not in ("background_first", "background_only", "interactive"):
+            raise MitraProblem("Execution mode must be background_first, background_only, or interactive.")
+        self._a.set_preference("execution_mode", m)
+        return {"ok": True, "executionMode": self._a.execution_mode}
+
+    def conn_list(self) -> dict[str, Any]:
+        return {"connections": self._a.connections.list_connections(), "contacts": self._a.connections.list_contacts(), "ops": self._a.connections.recent_operations(limit=25)}
+
+    def conn_connect(self, app_id: str, account_label: str, secrets_dict: dict[str, str] | None = None, metadata: dict[str, str] | None = None) -> dict[str, Any]:
+        rec = self._a.connections.connect(app_id, account_label, secrets_dict=secrets_dict, metadata=metadata)
+        self._a._emit("state")
+        return {"ok": True, "connection": rec}
+
+    def conn_disconnect(self, app_id: str, revoke: bool = True) -> dict[str, Any]:
+        rec = self._a.connections.disconnect(app_id, delete_credentials=bool(revoke))
+        self._a._emit("state")
+        return {"ok": True, "connection": rec}
+
+    def conn_save_contact(self, app_id: str, display_name: str, address: str, note: str = "") -> dict[str, Any]:
+        rec = self._a.connections.save_contact_mapping(app_id, display_name, address, note)
+        self._a._emit("state")
+        return {"ok": True, "contact": rec}
+
+    def conn_delete_contact(self, contact_id: int) -> dict[str, Any]:
+        ok = self._a.connections.delete_contact(int(contact_id))
+        self._a._emit("state")
+        return {"ok": ok}
+
+    def bg_cancel(self, job_id: str) -> dict[str, Any]:
+        ok = self._a.bg_executor.cancel(str(job_id))
+        self._a._emit("state")
+        return {"ok": ok}
 
     def clear(self) -> dict[str, Any]:
         self._a.clear_conversation()
@@ -249,17 +351,7 @@ class MitraAPI:
         return self._a.voice_engine.set_wake_enabled(bool(enable))
 
     def set_voice_option(self, key: str, value: str) -> dict[str, Any]:
-        ve = self._a.voice_engine
-        if key == "model_size" and value in ("auto", "tiny", "base", "base.en", "small", "small.en", "large-v3-turbo"):
-            ve.model_size = value
-            ve._whisper_model = None
-        elif key == "language":
-            ve.language = value
-        elif key == "tts_backend" and value in ("sapi", "edge"):
-            ve.tts_backend = value
-        elif key == "spoken":
-            ve.spoken = str(value) in ("1", "true", "True")
-        return ve.snapshot()
+        return self._a.voice_engine.set_option(str(key), value)
 
     def speak(self, text: str, voice: str = "", rate: int = 0) -> dict[str, Any]:
         self._a.voice_engine.speak(str(text), str(voice))
@@ -446,11 +538,16 @@ class DesktopShell:
                         "Toggle Wake Listening",
                         lambda _i, _m: self.assistant.voice_engine.set_wake_enabled(not self.assistant.voice_engine.wake_enabled),
                     ),
+                    pystray.MenuItem(
+                        "Mute Microphone",
+                        lambda _i, _m: self.assistant.voice_engine.set_wake_enabled(False),
+                    ),
                     pystray.MenuItem("Pause Active Tasks", lambda _i, _m: self.assistant.task_runner.pause_all()),
+                    pystray.MenuItem("Emergency Stop", lambda _i, _m: self.assistant.stop()),
                     pystray.Menu.SEPARATOR,
-                    pystray.MenuItem("Quit MITRA", lambda _i, _m: self.quit_app()),
+                    pystray.MenuItem("Quit MITRA 7", lambda _i, _m: self.quit_app()),
                 )
-                self.tray = pystray.Icon("MITRA6", create_tray_icon_image(), "MITRA 6", menu)
+                self.tray = pystray.Icon("MITRA7", create_tray_icon_image(), "MITRA 7", menu)
                 self.tray.run()
             except Exception:
                 pass
@@ -463,7 +560,7 @@ class DesktopShell:
         html = build_bundled_html()
         w, h = (410, 420) if self._is_mini else (1380, 840)
         self.window = webview.create_window(
-            title="MITRA 6",
+            title="MITRA 7",
             html=html,
             js_api=self.api,
             width=w,

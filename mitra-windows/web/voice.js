@@ -1,5 +1,5 @@
 /**
- * MITRA 6 (Windows) — Voice Controller.
+ * MITRA 7 (Windows) — Voice Controller.
  *
  * Inside the native pywebview desktop shell (`window.pywebview.api.voice_start`),
  * ALL mic capture, live 24-band metering, PTT, wake listening, and STT run in
@@ -33,6 +33,15 @@ export class MitraVoice {
     this.SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
     this.phase = "off"; // off | loading | permission | wake | detected | command | followUp | processing | speaking | error
     this.rawPhase = "off";
+    this.voiceState = "IDLE"; // 9-state MITRA 7 VoiceState FSM
+    this.sttProvider = "auto";
+    this.ttsBackend = "sapi";
+    this.ttsRate = 0;
+    this.ttsVolume = 100;
+    this.ttsProviders = {};
+    this.wakeWord = null;
+    this.cachedWhisperModels = [];
+    this.sensitivity = 1.0;
     this.permission = "prompt"; // prompt | granted | denied
     this.background = false;
     this.live = false;
@@ -121,6 +130,15 @@ export class MitraVoice {
     if (snap.lastTranscript !== undefined) this.lastTranscript = snap.lastTranscript || this.lastTranscript;
     this.issue = snap.error || snap.issue || "";
     this.notice = snap.notice || "";
+    if (snap.voiceState) this.voiceState = String(snap.voiceState);
+    if (snap.sttProvider) this.sttProvider = String(snap.sttProvider);
+    if (snap.ttsBackend) this.ttsBackend = String(snap.ttsBackend);
+    if (typeof snap.ttsRate === "number") this.ttsRate = snap.ttsRate;
+    if (typeof snap.ttsVolume === "number") this.ttsVolume = snap.ttsVolume;
+    if (snap.ttsProviders && typeof snap.ttsProviders === "object") this.ttsProviders = snap.ttsProviders;
+    if (snap.wakeWord && typeof snap.wakeWord === "object") this.wakeWord = snap.wakeWord;
+    if (Array.isArray(snap.cachedWhisperModels)) this.cachedWhisperModels = snap.cachedWhisperModels;
+    if (typeof snap.sensitivity === "number") this.sensitivity = snap.sensitivity;
     if (snap.selectedDevice !== undefined) this.selectedDevice = String(snap.selectedDevice || "auto");
     if (typeof snap.rawRms === "number") this.rawRms = snap.rawRms;
     if (typeof snap.peak === "number") this.peak = snap.peak;

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .core import MitraProblem, app_data_dir, clean, matches, words
+from .security_engine import redact_secrets
 
 _BLOCKED_CONTENT_RE = (
     r"(?i)password|passphrase|passwd|secret|credential|token|api[ _-]?key|"
@@ -82,7 +83,41 @@ class Store:
                 "output TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, "
                 "FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE)"
             )
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS schema_migrations("
+                "version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)"
+            )
+            self._run_migrations()
             self._conn.commit()
+
+    def _run_migrations(self) -> None:
+        """Non-destructive SQLite schema migrations preserving all MITRA 6 user data."""
+        applied = {r["version"] for r in self._conn.execute("SELECT version FROM schema_migrations").fetchall()}
+        if 1 not in applied:
+            self._conn.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES(1, 'mitra7_baseline', ?)",
+                (_now_iso(),),
+            )
+        if 2 not in applied:
+            cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(tasks)").fetchall()}
+            for col_name, col_def in (
+                ("plan_version", "INTEGER NOT NULL DEFAULT 1"),
+                ("retry_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("checkpoint_step", "INTEGER NOT NULL DEFAULT 0"),
+                ("verification_json", "TEXT NOT NULL DEFAULT '{}'"),
+                ("lifecycle", "TEXT NOT NULL DEFAULT 'PENDING'"),
+            ):
+                if col_name not in cols:
+                    self._conn.execute(f"ALTER TABLE tasks ADD COLUMN {col_name} {col_def}")
+            self._conn.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES(2, 'mitra7_task_checkpoints', ?)",
+                (_now_iso(),),
+            )
+
+    def schema_version(self) -> int:
+        with self._lock:
+            row = self._conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
+            return int(row["v"]) if row and row["v"] is not None else 0
 
     def close(self) -> None:
         with self._lock:
@@ -131,8 +166,13 @@ class Store:
             return [{"id": r["id"], "text": r["text"]} for r in rows]
 
     def audit(self, event: str) -> None:
+        safe_event = redact_secrets(str(event or ""))
         with self._lock:
-            self._conn.execute("INSERT INTO actions(text) VALUES(?)", (f"{_now_human()}  {event}",))
+            self._conn.execute("INSERT INTO actions(text) VALUES(?)", (f"{_now_human()}  {safe_event}",))
+            # Retention guard (keep newest 500 audit records)
+            self._conn.execute(
+                "DELETE FROM actions WHERE id NOT IN (SELECT id FROM actions ORDER BY id DESC LIMIT 500)"
+            )
             self._conn.commit()
 
     def history(self) -> list[dict[str, Any]]:
@@ -499,14 +539,14 @@ class Store:
             args_s = _json.dumps(args or {}, ensure_ascii=False)
             if existing:
                 self._conn.execute(
-                    "UPDATE task_steps SET title=?, tool_name=?, args_json=?, risk=?, status=?, output=?, updated_at=? WHERE id=?",
-                    (title[:200], tool_name, args_s, risk, status, str(output)[:2000], now, existing["id"]),
+                    "UPDATE tasks SET title=?, tool_name=?, args_json=?, risk=?, status=?, output=?, updated_at=? WHERE id=?",
+                    (title[:200], tool_name, redact_secrets(args_s), risk, status, redact_secrets(str(output))[:2000], now, existing["id"]),
                 )
             else:
                 self._conn.execute(
                     "INSERT INTO task_steps(task_id, step_index, title, tool_name, args_json, risk, status, output, updated_at) "
                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (int(task_id), int(step_index), title[:200], tool_name, args_s, risk, status, str(output)[:2000], now),
+                    (int(task_id), int(step_index), title[:200], tool_name, redact_secrets(args_s), risk, status, redact_secrets(str(output))[:2000], now),
                 )
             self._conn.execute("UPDATE tasks SET updated_at=? WHERE id=?", (now, int(task_id)))
             self._conn.commit()

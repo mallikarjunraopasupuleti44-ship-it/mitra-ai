@@ -2,47 +2,28 @@
 from __future__ import annotations
 
 import csv
+import ctypes
+import ctypes.wintypes as wintypes
 import io
 import json
+import os
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from ..core import MitraProblem, clean
+from ..security_engine import validate_filesystem_path
 from ..store import Store
 
 TEXT_EXTS = {".txt", ".md", ".csv", ".json", ".py", ".js", ".ts", ".html", ".css", ".java", ".swift", ".ps1"}
 
 
 def resolve_user_path(raw_path: str, allowed_root: Path | None = None, must_exist: bool = False) -> tuple[Path, bool]:
-    """Resolve a path and return (resolved_path, inside_home_or_root).
-
-    Paths outside the user's home folder or selected project require high-risk approval.
-    """
-    expanded = clean(raw_path).strip('"').strip("'")
-    if not expanded or "\0" in expanded:
-        raise MitraProblem("Invalid file path.")
-    home = Path.home().resolve()
-    if expanded.startswith("~/") or expanded.startswith("~\\"):
-        p = home / expanded[2:]
-    else:
-        cand = Path(expanded)
-        p = cand if cand.is_absolute() else ((allowed_root or home / "Desktop") / cand)
-    if not Store.allowed_path(str(p)):
-        raise MitraProblem("Access to sensitive credential/key files is blocked.")
-    resolved = p.resolve(strict=must_exist)
-    if not Store.allowed_path(str(resolved)):
-        raise MitraProblem("Access to sensitive credential/key files is blocked.")
-    inside = False
-    for base in [home, allowed_root.resolve() if allowed_root else None]:
-        if base is None:
-            continue
-        try:
-            resolved.relative_to(base)
-            inside = True
-            break
-        except ValueError:
-            pass
+    """Resolve a path via centralized MITRA 7 security validation (handles junctions, traversal, system dirs)."""
+    roots = [Path.home().resolve()]
+    if allowed_root is not None:
+        roots.insert(0, allowed_root.resolve())
+    resolved, inside, _perm = validate_filesystem_path(raw_path, allowed_roots=roots, must_exist=must_exist)
     return resolved, inside
 
 
@@ -223,9 +204,46 @@ def extract_zip_archive(zip_path: str, dest_dir: str, allowed_root: Path | None 
     return f"Extracted {count} item(s) to {dst_r}."
 
 
+def _send_to_recycle_bin(path: Path) -> bool:
+    """Move a single file to Windows Recycle Bin using SHFileOperationW (recoverable delete)."""
+    if os.name != "nt":
+        return False
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [
+            ("hwnd", wintypes.HWND),
+            ("wFunc", wintypes.UINT),
+            ("pFrom", wintypes.LPCWSTR),
+            ("pTo", wintypes.LPCWSTR),
+            ("fFlags", wintypes.WORD),
+            ("fAnyOperationsAborted", wintypes.BOOL),
+            ("hNameMappings", ctypes.c_void_p),
+            ("lpszProgressTitle", wintypes.LPCWSTR),
+        ]
+    FO_DELETE = 3
+    FOF_SILENT = 0x0004
+    FOF_NOCONFIRMATION = 0x0010
+    FOF_ALLOWUNDO = 0x0040
+    FOF_NOERRORUI = 0x0400
+    op = SHFILEOPSTRUCTW()
+    op.wFunc = FO_DELETE
+    op.pFrom = str(path) + "\0\0"
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
+    rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    return rc == 0 and not path.exists()
+
+
 def delete_file_safe(raw_path: str, allowed_root: Path | None = None) -> str:
     path, _ = resolve_user_path(raw_path, allowed_root, must_exist=True)
     if path.is_dir():
         raise MitraProblem("Directory deletion is blocked for safety; delete individual files only.")
-    path.unlink()
-    return f"Deleted {path}"
+    try:
+        from send2trash import send2trash
+
+        send2trash(str(path))
+        if not path.exists():
+            return f"Moved to Recycle Bin: {path}"
+    except Exception:
+        pass
+    if _send_to_recycle_bin(path):
+        return f"Moved to Recycle Bin: {path}"
+    raise MitraProblem(f"Could not move {path.name} to Recycle Bin safely (permanent unlink refused).")

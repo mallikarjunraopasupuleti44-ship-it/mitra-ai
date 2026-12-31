@@ -166,6 +166,33 @@ def _steps_for_intent(intent: Intent) -> list[PlannedStep]:
         return [PlannedStep("saveMemory", d, "Save memory", "Save non-sensitive note in SQLite", RiskLevel.HIGH, True, True, "Saved to SQLite")]
     if k == "openMemories":
         return [PlannedStep("openMemories", d, "Open Memory", "Review local SQLite memory", RiskLevel.LOW, False, False, "Memory view displayed")]
+    if k == "forgetMemory":
+        return [PlannedStep("forgetMemory", d, "Forget memory", f"Delete memories matching '{d.get('query', '')}'", RiskLevel.LOW, False, False, "Deleted from SQLite and index")]
+    if k == "tellTime":
+        return [PlannedStep("tellTime", d, "Check current time", "Read local Windows clock", RiskLevel.LOW, False, False, "Local time reported")]
+    if k == "checkEmails":
+        return [PlannedStep("checkEmails", d, "Check emails (API)", "Search authorized Gmail/Outlook inbox in background", RiskLevel.LOW, False, True, "API response checked")]
+    if k == "listCalendar":
+        return [PlannedStep("listCalendar", d, "List calendar events (API)", "Read upcoming events via connected Calendar API", RiskLevel.LOW, False, True, "Calendar API checked")]
+    if k == "listGitHubRepos":
+        return [PlannedStep("listGitHubRepos", d, "List GitHub repos (API)", "Read repositories via connected GitHub API", RiskLevel.LOW, False, True, "GitHub API checked")]
+    if k == "systemStatus":
+        return [PlannedStep("systemStatus", d, "Inspect system status", "Read live battery, CPU, RAM, and disk telemetry", RiskLevel.LOW, False, False, "Telemetry reported")]
+    if k == "createFolder":
+        return [PlannedStep("createFolder", d, f"Create folder '{d.get('name', '')}'", f"Create folder inside {d.get('parent', 'desktop')}", RiskLevel.LOW, False, True, "Folder created and verified")]
+    if k == "lockComputer":
+        return [PlannedStep("lockComputer", d, "Lock PC", "Call Windows LockWorkStation API", RiskLevel.LOW, False, False, "PC locked")]
+    if k == "powerAction":
+        act = str(d.get("action") or "sleep")
+        return [PlannedStep("powerAction", d, f"Power action: {act}", f"Confirm before {act} (may interrupt active work)", RiskLevel.HIGH, True, True, f"User approved {act}")]
+    if k == "mediaControl":
+        return [PlannedStep("mediaControl", d, "Media control", f"Send media key ({d.get('action', 'play_pause')})", RiskLevel.LOW, False, False, "Media key sent")]
+    if k == "showDesktop":
+        return [PlannedStep("showDesktop", d, "Show Desktop", "Minimize all visible windows", RiskLevel.LOW, False, False, "Desktop shown")]
+    if k == "openPrevious":
+        return [PlannedStep("openPrevious", d, "Reopen previous app", "Launch most recently opened app", RiskLevel.LOW, False, True, "App launched")]
+    if k == "explainScreen":
+        return [PlannedStep("explainScreen", d, "Explain screen context", "Inspect authorized active window via UIA/OCR/optional vision", RiskLevel.HIGH, True, True, "Screen context analyzed safely")]
     if k == "clearConversation":
         return [PlannedStep("clearConversation", d, "Clear conversation", "Reset temporary session context", RiskLevel.LOW, False, False, "Session cleared")]
     if k == "setLanguage":

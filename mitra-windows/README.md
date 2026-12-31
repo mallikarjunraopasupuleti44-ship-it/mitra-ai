@@ -1,46 +1,64 @@
-# MITRA 6 for Windows (Native Desktop App)
+# MITRA 7 for Windows — Local-First Autonomous AI Operating Assistant
 
-Standalone **MITRA 6** desktop application for Windows powered by **`pywebview` + Microsoft Edge WebView2**, **System Tray (`pystray`)**, **Win32 global hotkeys**, a **Hybrid Deterministic + Autonomous ReAct Agent Engine**, an **expanded Windows OS automation toolkit**, an **optional offline native voice pipeline (`faster-whisper` + VAD)**, and the **3-column obsidian-glass WebGL2 crystal cockpit**.
+**MITRA 7** upgrades MITRA 6 into a local-first, privacy-respecting personal AI assistant for Windows 11 while preserving the exact **3-column obsidian-glass WebGL2 crystal cockpit**, **pywebview (Edge WebView2)** native shell, **system tray**, **Mini Orb**, global hotkeys, and English + Telugu/Tenglish workflows.
+
+Zero mandatory cloud APIs. Zero hidden telemetry. Zero exposed network port in native desktop mode.
 
 ## Quick start
 
-Double-click **`dist\MITRA\MITRA.exe`** (or run [start_mitra.bat](start_mitra.bat) / [start_mitra_mini.bat](start_mitra_mini.bat)):
+Double-click **`dist\MITRA\MITRA.exe`** or run:
 
 ```powershell
-.\dist\MITRA\MITRA.exe
+.\start_mitra.bat
+# Mini Orb mode:
+.\start_mitra_mini.bat
+# Or PowerShell launcher:
+.\MitraLauncher.ps1
 ```
 
-Zero console window, zero exposed `127.0.0.1` HTTP server port — all UI/backend communication runs directly in-process over the `pywebview` Python-to-JS bridge (`window.pywebview.api.*` + `evaluate_js`).
+### Global hotkeys & tray
+- **`Ctrl+Alt+M`**: Summon/focus MITRA and start voice listening.
+- **`Ctrl+Shift+M`**: Toggle always-on-top **Mini Orb** mode.
+- **Close (`×`)**: Hides to the Windows System Tray (menu includes *Open MITRA Cockpit*, *Toggle Mini Orb*, *Toggle Wake Listening*, *Pause Active Tasks*, **Emergency Stop**, and *Quit MITRA 7*).
 
-### Global hotkeys & system tray
-- **`Ctrl+Alt+M`**: Summon/focus MITRA and start listening from any app.
-- **`Ctrl+Shift+M`**: Toggle the always-on-top **Mini Orb** window.
-- **Close button (`×`)**: Hides to the Windows System Tray (right-click the tray icon to open cockpit, toggle Mini Orb, toggle wake listening, pause active tasks, or quit).
+## What's new in MITRA 7
 
-## Key architecture
+- **4-Level Intelligence Core** (`intelligence_core.py`, `model_manager.py`, `ollama_client.py`): instant deterministic commands (L1), contextual follow-ups (L2), streaming local Ollama reasoning with zero cloud fallback (L3), and bounded autonomous multi-step execution (L4).
+- **Modular Offline Voice Pipeline** (`voice_engine.py`, `wake_word.py`, `speech_backends.py`, `language_engine.py`): 9-state `VoiceState` FSM, adaptive noise-floor VAD + auto-gain, multi-host-API mic selector, multilingual Faster-Whisper guard (never selects `.en` for Telugu), optional IndicConformer/Kokoro/Indic Parler-TTS adapters, and English/Telugu/Tenglish barge-in stop phrases.
+- **Opt-In 5-Layer Screen Awareness** (`screen_awareness.py`): foreground app → window/monitors → UIA tree → Windows OCR / optional Tesseract → optional local Ollama vision (in-memory PNG bytes only). Pauses on lock screen, password titles, and excluded apps.
+- **6-Category Semantic Memory & Feedback** (`semantic_memory.py`, `feedback_engine.py`): non-destructive SQLite migrations, offline multilingual vectors (optional `intfloat/multilingual-e5-small`), dedupe/search/delete/export/reset, and unconfirmed inferred preference suggestions requiring explicit approval.
+- **Bounded Autonomy & Proactive Intelligence** (`action_executor.py`, `task_runner.py`, `proactive_engine.py`): independent post-action verification, crash recovery (never replays irreversible tasks), quiet hours, focus mode, cooldowns, and rate-limited alerts.
+- **Centralized Security & Hardened Dev Server** (`security_engine.py`, `secrets_store.py`, `server.py`): 4-level permission engine, typed command allowlist, Windows junction/reparse-point path checks, Recycle Bin deletes, SSRF redirect guard, `<UNTRUSTED_DATA>` wrapping, secret redaction, task-bound expiring single-use approvals, and session-token auth on optional `server.py`.
 
-- **`desktop_shell.py`**: Frameless `pywebview` (Edge WebView2) window, in-process HTML/CSS/JS bundler (no CORS/file:// ES-module errors, zero network ports), `pystray` tray, Win32 `RegisterHotKey`.
-- **Two-tier MITRA Core (`backend/`)**:
-  - **Tier 1 (`intent_engine.py`)**: Fast deterministic (<50 ms) English, Telugu, and Tenglish parser (apps, folders, volume, screenshots, OCR, reminders, `navigateMenu`, tutor, memory, safety refusals).
-  - **Tier 2 (`agent_engine.py` + `task_runner.py`)**: Persistent SQLite task queue (`tasks` & `task_steps` tables), cron scheduler, pause/resume/cancel/retry, and structured **Plan → Execute → Verify → Recover** ReAct loop using **Local Ollama** (default) or optional **Gemini / OpenAI** keys stored securely in Windows Credential Manager (`backend/secrets_store.py` via `keyring` — never in plain SQLite).
-- **Expanded OS Tools (`backend/tools/`)**:
-  - `uia_tools.py`: `pywinauto` UI tree inspection, click/type, window snap/min/max, and **`navigateMenu`**.
-  - `browser_tools.py`: Playwright web search, page reader, and approval-gated form filler (with stdlib HTTP fallback).
-  - `doc_tools.py`: `.txt`, `.md`, `.csv`, `.json`, `.docx`, `.pdf`, and `.zip` create/read/extract (Zip-Slip & sensitive-file guarded).
-  - `system_tools.py`: Brightness, media playback keys, clipboard manager, allowlisted PowerShell execution (high-risk approval for arbitrary commands), and OCR + optional multimodal vision screen inspection.
-  - `automation.py`: `ps_quote()` single-quote escaping across all PowerShell paths, CoreAudio volume, screenshots, WinRT OCR, SAPI voices, telemetry, and Windows Startup shortcut.
-- **Offline Native Voice (`backend/voice_engine.py`)**: `sounddevice` + `numpy` RMS streaming, VAD endpointing, `faster-whisper` (`tiny`/`base`/`small`), wake-word & barge-in (`"Stop Mitra"`), and TTS (`SAPI` offline default or optional `edge-tts`).
-- **3-Tier Risk Policy**: Low (auto), Medium (undoable + audited), High (mandatory `#approvalOverlay` modal — file deletion, arbitrary shell, WhatsApp drafts, form submissions, paths outside home/project).
-
-## Development, tests & rebuild
+## Setup, Models, Benchmark & Tests
 
 ```powershell
-# Activate / use project venv
+# Guided setup & hardware health check
+.\scripts\setup_mitra7.ps1
+
+# Interactive, consent-gated local model downloader (Ollama)
+.\scripts\download_models.ps1
+
+# System diagnostics doctor (OS, CPU/GPU/RAM, audio, display, pip, Ollama, Whisper, DB)
+.\.venv\Scripts\python.exe scripts\doctor.py
+
+# Run full automated test suite (pytest or unittest)
+.\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
-# Optional browser dev-server fallback
-.\.venv\Scripts\python.exe server.py --open-browser
+# Run real latency & resource benchmark on this PC
+.\.venv\Scripts\python.exe scripts\benchmark_mitra7.py
 
 # Rebuild standalone MITRA.exe
 .\.venv\Scripts\pyinstaller.exe --noconfirm --clean mitra.spec
+
+# Optional authenticated loopback dev server (browser fallback)
+.\.venv\Scripts\python.exe server.py --open-browser
 ```
+
+## Documentation
+
+- [Architecture](docs/MITRA7_ARCHITECTURE.md)
+- [Security & Privacy Model](docs/MITRA7_SECURITY.md)
+- [Models & Speech Backends](docs/MITRA7_MODELS.md)
+- [Verification Matrix & Benchmarks](docs/MITRA7_VERIFICATION.md)

@@ -1,4 +1,4 @@
-"""MITRA 6 for Windows — Local HTTP + SSE server (127.0.0.1 only)."""
+"""MITRA 7 for Windows — Local HTTP + SSE dev server (127.0.0.1 only, session-token authenticated)."""
 from __future__ import annotations
 
 import argparse
@@ -6,6 +6,7 @@ import json
 import mimetypes
 import os
 import queue
+import secrets
 import socket
 import sys
 import threading
@@ -44,9 +45,11 @@ class MitraServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, addr: tuple[str, int], assistant: Assistant):
+    def __init__(self, addr: tuple[str, int], assistant: Assistant, auth_required: bool = True):
         super().__init__(addr, MitraHandler)
         self.assistant = assistant
+        self.auth_required = bool(auth_required)
+        self.session_token = secrets.token_urlsafe(32)
 
 
 class MitraHandler(BaseHTTPRequestHandler):
@@ -56,11 +59,34 @@ class MitraHandler(BaseHTTPRequestHandler):
         return
 
     def _check_origin(self) -> bool:
+        host = (self.headers.get("Host") or "").split(":")[0].strip().lower()
+        if host and host not in ("127.0.0.1", "localhost", "[::1]"):
+            return False
         origin = self.headers.get("Origin")
         if not origin:
             return True
         parsed = urlparse(origin)
         return parsed.hostname in ("127.0.0.1", "localhost")
+
+    def _check_auth(self) -> bool:
+        if not getattr(self.server, "auth_required", True):
+            return True
+        expected = getattr(self.server, "session_token", "")
+        if not expected:
+            return False
+        tok = self.headers.get("X-MITRA-Token") or ""
+        if not tok:
+            auth = self.headers.get("Authorization") or ""
+            if auth.lower().startswith("bearer "):
+                tok = auth[7:].strip()
+        if not tok:
+            # Allow EventSource query param ?token=... for loopback SSE only
+            qs = urlparse(self.path).query
+            for part in qs.split("&"):
+                if part.startswith("token="):
+                    tok = part[6:]
+                    break
+        return secrets.compare_digest(tok, expected)
 
     def _send_json(self, data: Any, status: int = 200) -> None:
         raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -93,6 +119,10 @@ class MitraHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         data = target.read_bytes()
+        if rel_path == "/index.html":
+            tok = getattr(self.server, "session_token", "")
+            inject = f'<meta name="mitra-session-token" content="{tok}" />\n</head>'.encode("utf-8")
+            data = data.replace(b"</head>", inject, 1)
         ctype, _ = mimetypes.guess_type(str(target))
         self.send_response(200)
         self.send_header("Content-Type", f"{ctype or 'application/octet-stream'}" + ("; charset=utf-8" if (ctype or "").startswith(("text/", "application/javascript")) else ""))
@@ -109,7 +139,10 @@ class MitraHandler(BaseHTTPRequestHandler):
         a: Assistant = self.server.assistant  # type: ignore[attr-defined]
 
         if path == "/api/health":
-            self._send_json({"ok": True, "platform": "windows", "version": "6.0-win"})
+            self._send_json({"ok": True, "platform": "windows", "version": "7.0-win"})
+            return
+        if path.startswith("/api/") and not self._check_auth():
+            self._send_json({"error": "Unauthorized local session"}, 401)
             return
         if path == "/api/state":
             self._send_json(a.snapshot())
@@ -131,6 +164,21 @@ class MitraHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/voice/devices":
             self._send_json({"devices": a.voice_engine.list_input_devices(), "selected": a.voice_engine.preferred_device})
+            return
+        if path == "/api/models":
+            self._send_json(a.models.snapshot())
+            return
+        if path == "/api/memory":
+            self._send_json({"memories": a.memory.list_all(), "status": a.memory.status()})
+            return
+        if path == "/api/screen/status":
+            self._send_json(a.screen.status())
+            return
+        if path == "/api/proactive/status":
+            self._send_json(a.proactive.status())
+            return
+        if path == "/api/diagnostics":
+            self._send_json({"hardware": a.perf.detect_hardware(), "performance": a.perf.metrics_snapshot(), "approvals": a.approvals.history(25)})
             return
         if path == "/api/export":
             self._send_json(a.store.export_snapshot())
@@ -176,6 +224,9 @@ class MitraHandler(BaseHTTPRequestHandler):
         if not self._check_origin():
             self._send_json({"error": "Cross-origin access denied"}, 403)
             return
+        if not self._check_auth():
+            self._send_json({"error": "Unauthorized local session"}, 401)
+            return
         path = urlparse(self.path).path
         a: Assistant = self.server.assistant  # type: ignore[attr-defined]
         try:
@@ -185,13 +236,115 @@ class MitraHandler(BaseHTTPRequestHandler):
                 res = a.submit_command(str(body.get("text", "")), source=str(body.get("source", "typed")))
                 self._send_json(res)
                 return
-            if path == "/api/stop":
+            if path == "/api/stop" or path == "/api/emergency-stop":
                 a.stop()
                 self._send_json({"ok": True})
                 return
             if path == "/api/approve":
-                a.respond_approval(bool(body.get("approved", False)), edits=body.get("edits") or {})
-                self._send_json({"ok": True})
+                ok = a.respond_approval(
+                    bool(body.get("approved", False)),
+                    edits=body.get("edits") or {},
+                    approval_id=body.get("approvalId") or None,
+                )
+                self._send_json({"ok": ok})
+                return
+            if path == "/api/memory/search":
+                self._send_json({"results": a.memory.search(str(body.get("query", "")), category=body.get("category") or None)})
+                return
+            if path == "/api/memory/add":
+                rec = a.memory.remember(str(body.get("content", "")), category=str(body.get("category", "long_term_fact")), source="user", confirmed=True)
+                a._emit("state")
+                self._send_json({"ok": True, "memory": rec})
+                return
+            if path == "/api/memory/delete":
+                ok = a.memory.delete(int(body["id"]))
+                a._emit("state")
+                self._send_json({"ok": ok})
+                return
+            if path == "/api/memory/reset":
+                deleted = a.memory.reset(category=body.get("category") or None)
+                a._emit("state")
+                self._send_json({"ok": True, "deleted": deleted})
+                return
+            if path == "/api/memory/export":
+                self._send_json(a.memory.export())
+                return
+            if path == "/api/feedback/approve":
+                rec = a.feedback.approve_inference(int(body["id"]))
+                a._emit("state")
+                self._send_json({"ok": True, "memory": rec})
+                return
+            if path == "/api/feedback/dismiss":
+                ok = a.feedback.dismiss_inference(int(body["id"]))
+                a._emit("state")
+                self._send_json({"ok": ok})
+                return
+            if path == "/api/models/unload":
+                ok = a.models.unload_model(str(body.get("tag", "")))
+                a._emit("state")
+                self._send_json({"ok": ok})
+                return
+            if path == "/api/screen/toggle":
+                a.set_preference("screen_awareness", "1" if body.get("enabled") else "0")
+                self._send_json(a.screen.status())
+                return
+            if path == "/api/proactive/config":
+                st = a.proactive.configure(**(body or {}))
+                a._emit("state")
+                self._send_json(st)
+                return
+            if path == "/api/profile":
+                a.set_preference("resource_profile", str(body.get("profile", "balanced")))
+                self._send_json(a.perf.config())
+                return
+            if path == "/api/control-mode":
+                mode_val = str(body.get("mode", "operator")).lower()
+                if mode_val not in ("assistant", "operator", "autonomous"):
+                    raise MitraProblem("Control mode must be assistant, operator, or autonomous.")
+                a.set_preference("control_mode", mode_val)
+                self._send_json({"ok": True, "controlMode": a.control_mode})
+                return
+            if path == "/api/execution-mode":
+                em = str(body.get("mode", "background_first")).lower()
+                if em not in ("background_first", "background_only", "interactive"):
+                    raise MitraProblem("Execution mode must be background_first, background_only, or interactive.")
+                a.set_preference("execution_mode", em)
+                self._send_json({"ok": True, "executionMode": a.execution_mode})
+                return
+            if path == "/api/connections/connect":
+                rec = a.connections.connect(
+                    str(body.get("appId", "")),
+                    str(body.get("accountLabel", "")),
+                    secrets_dict=body.get("secrets") or {},
+                    metadata=body.get("metadata") or {},
+                )
+                a._emit("state")
+                self._send_json({"ok": True, "connection": rec})
+                return
+            if path == "/api/connections/disconnect":
+                rec = a.connections.disconnect(str(body.get("appId", "")), delete_credentials=bool(body.get("revoke", True)))
+                a._emit("state")
+                self._send_json({"ok": True, "connection": rec})
+                return
+            if path == "/api/connections/contact/add":
+                rec = a.connections.save_contact_mapping(
+                    str(body.get("appId", "whatsapp")),
+                    str(body.get("displayName", "")),
+                    str(body.get("address", "")),
+                    str(body.get("note", "")),
+                )
+                a._emit("state")
+                self._send_json({"ok": True, "contact": rec})
+                return
+            if path == "/api/connections/contact/delete":
+                ok = a.connections.delete_contact(int(body["id"]))
+                a._emit("state")
+                self._send_json({"ok": ok})
+                return
+            if path == "/api/background/cancel":
+                ok = a.bg_executor.cancel(str(body.get("jobId", "")))
+                a._emit("state")
+                self._send_json({"ok": ok})
                 return
             if path == "/api/clear":
                 a.clear_conversation()
@@ -280,8 +433,10 @@ class MitraHandler(BaseHTTPRequestHandler):
                 act = str(body.get("action", ""))
                 if act == "pause":
                     a.task_runner.pause(tid)
-                elif act == "resume" or act == "retry":
+                elif act == "resume":
                     a.task_runner.resume(tid)
+                elif act == "retry":
+                    a.task_runner.retry(tid)
                 elif act == "cancel":
                     a.task_runner.cancel(tid)
                 elif act == "delete":
@@ -320,19 +475,8 @@ class MitraHandler(BaseHTTPRequestHandler):
                 self._send_json(a.voice_engine.set_wake_enabled(bool(body.get("enabled", False))))
                 return
             if path == "/api/native-voice/option":
-                ve = a.voice_engine
-                k = str(body.get("key", ""))
-                v = str(body.get("value", ""))
-                if k == "model_size" and v in ("auto", "tiny", "base", "base.en", "small", "small.en", "large-v3-turbo"):
-                    ve.model_size = v
-                    ve._whisper_model = None
-                elif k == "language":
-                    ve.language = v
-                elif k == "tts_backend" and v in ("sapi", "edge"):
-                    ve.tts_backend = v
-                elif k == "spoken":
-                    ve.spoken = str(v) in ("1", "true", "True")
-                self._send_json(ve.snapshot())
+                snap = a.voice_engine.set_option(str(body.get("key", "")), body.get("value", ""))
+                self._send_json(snap)
                 return
             self._send_json({"error": "Not found"}, 404)
         except MitraProblem as exc:
@@ -342,7 +486,7 @@ class MitraHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="MITRA 6 Windows local server")
+    parser = argparse.ArgumentParser(description="MITRA 7 Windows local dev server")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--open-browser", action="store_true")
     parser.add_argument("--mini", action="store_true")
@@ -352,7 +496,7 @@ def main() -> None:
     assistant = Assistant(launcher_bat=ROOT_DIR / "start_mitra.bat")
     server = MitraServer(("127.0.0.1", port), assistant)
     url = f"http://127.0.0.1:{port}/" + ("?mode=mini" if args.mini else "")
-    print(f"MITRA 6 (Windows) running at {url}", flush=True)
+    print(f"MITRA 7 (Windows dev server) running at {url}", flush=True)
     if args.open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:

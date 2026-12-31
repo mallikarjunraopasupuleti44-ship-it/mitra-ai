@@ -43,6 +43,8 @@ class ContextEngine:
         self.last_error: str = ""
         self.active_lesson_topic: str | None = None
         self.active_lesson_step: int = 0
+        self.last_screen_summary: str = ""
+        self.last_screen_ts: float = 0.0
         self.recent_context: list[dict[str, Any]] = []
         self.refresh_frontmost()
 
@@ -120,6 +122,10 @@ class ContextEngine:
         return target_clean, target_clean
 
     def resolve(self, intent: Intent, project_root: str | None, store: Store | None) -> Intent:
+        if intent.kind == "openPrevious":
+            if self.last_opened_app:
+                return Intent("openApp", {"name": self.last_opened_app})
+            return Intent("unsupported", {"query": "No previous application recorded yet."})
         if intent.kind == "closeApp" and not intent.data.get("name"):
             return Intent("closeApp", {"name": self.last_opened_app or self.frontmost_external_app})
         if intent.kind == "switchWindow" and not intent.data.get("name"):
@@ -164,5 +170,6 @@ class ContextEngine:
             "lastError": self.last_error,
             "activeLessonTopic": self.active_lesson_topic,
             "activeLessonStep": self.active_lesson_step,
+            "lastScreenSummary": self.last_screen_summary[:400],
             "recentContext": self.recent_context,
         }

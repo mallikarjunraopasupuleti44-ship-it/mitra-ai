@@ -1,4 +1,4 @@
-"""Offline unit & integration tests for MITRA 6 (Windows) — Native Desktop + Agent."""
+"""Offline unit & integration tests for MITRA 7 (Windows) — Regression + Native Desktop + Agent."""
 from __future__ import annotations
 
 import json
@@ -300,7 +300,7 @@ class AgentAndSecurityTests(unittest.TestCase):
                 return json.dumps({
                     "thought": "Delete old log",
                     "action": "delete_file",
-                    "args": {"path": "C:/nonexistent/secret-test.txt"},
+                    "args": {"path": "C:/nonexistent/old-log.txt"},
                     "step_title": "Delete file",
                 })
             return json.dumps({"thought": "User declined", "action": "finish", "summary": "Stopped safely."})
@@ -476,32 +476,55 @@ class ServerSmokeTests(unittest.TestCase):
             t = threading.Thread(target=server.serve_forever, daemon=True)
             t.start()
             try:
+                auth_hdr = {"X-MITRA-Token": server.session_token}
+                # Unauthenticated /api/* requests must be rejected with 401
+                import urllib.error
+                with self.assertRaises(urllib.error.HTTPError) as ctx_401:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=3)
+                self.assertEqual(ctx_401.exception.code, 401)
+
+                # /api/health stays accessible for local liveness probe
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=3) as r:
-                    self.assertTrue(json.loads(r.read().decode())["ok"])
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=3) as r:
+                    health = json.loads(r.read().decode())
+                    self.assertTrue(health["ok"])
+                    self.assertEqual(health["version"], "7.0-win")
+
+                req_state = urllib.request.Request(f"http://127.0.0.1:{port}/api/state", headers=auth_hdr)
+                with urllib.request.urlopen(req_state, timeout=3) as r:
                     state = json.loads(r.read().decode())
                     self.assertEqual(len(state["allStages"]), 11)
+                    self.assertEqual(state["version"], "7.0")
                     self.assertIn("tasks", state)
                     self.assertIn("voiceEngine", state)
                     self.assertIn("apiKeys", state)
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/voice/status", timeout=3) as r:
+                    self.assertIn("memories", state)
+                    self.assertIn("modelManager", state)
+
+                req_vs = urllib.request.Request(f"http://127.0.0.1:{port}/api/voice/status", headers=auth_hdr)
+                with urllib.request.urlopen(req_vs, timeout=3) as r:
                     vs = json.loads(r.read().decode())
                     self.assertIn("phase", vs)
+                    self.assertIn("voiceState", vs)
                     self.assertIn("levels", vs)
                     self.assertEqual(len(vs["levels"]), 24)
+
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3) as r:
-                    self.assertIn("MITRA", r.read().decode())
+                    html = r.read().decode()
+                    self.assertIn("MITRA 7", html)
+                    self.assertIn("mitra-session-token", html)
+
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}/api/command",
                     data=json.dumps({"text": "Explain Java"}).encode(),
-                    headers={"Content-Type": "application/json"},
+                    headers={"Content-Type": "application/json", **auth_hdr},
                     method="POST",
                 )
                 with urllib.request.urlopen(req, timeout=3) as r:
                     self.assertTrue(json.loads(r.read().decode())["accepted"])
                 st = {}
                 for _ in range(25):
-                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=3) as r:
+                    req_poll = urllib.request.Request(f"http://127.0.0.1:{port}/api/state", headers=auth_hdr)
+                    with urllib.request.urlopen(req_poll, timeout=3) as r:
                         st = json.loads(r.read().decode())
                         if not st["running"] and len(st["turns"]) >= 2:
                             break

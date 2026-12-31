@@ -1,18 +1,22 @@
-"""System-wide offline voice pipeline for Windows (works in native shell and minimized to tray).
+"""MITRA 7 System-Wide Offline Voice Pipeline (pluggable STT/TTS, 9-state VoiceState FSM, barge-in).
 
-Features:
-- Thread-safe microphone capture via sounddevice + numpy with live input device probing &
-  multi-host-API fallback (Default -> WASAPI shared -> DirectSound -> MME -> Windows WDM-KS).
-- User-selectable microphone input device (`list_input_devices`, `set_input_device`).
-- Adaptive noise-floor VAD (calibrated from first ~250ms) + dynamic auto-gain normalization
-  for quiet laptop/USB microphones before passing audio to faster-whisper.
-- Real-time RMS/Peak diagnostics + 24-band FFT spectrum for the 3D crystal ring & dock meter.
-- Click-to-submit during Recording, Hold push-to-talk (PTT), wake word ("Hey Mitra"),
-  and a background no-audio safety watchdog so Listening... can never hang.
+Preserves all MITRA 6 fixes:
+- Live multi-host-API mic probing (Default -> WASAPI shared -> DirectSound -> MME -> Windows WDM-KS)
+- User-selectable microphone input device (`list_input_devices`, `set_input_device`)
+- Adaptive noise-floor VAD (first ~250ms) + peak auto-gain normalization for quiet mics
+- Real-time RMS/Peak diagnostics + 24-band FFT spectrum
+- Click-to-submit, Hold push-to-talk (PTT), and background no-audio safety watchdog
+
+Upgrades for MITRA 7:
+- Explicit 9-state VoiceState FSM (IDLE, LISTENING_FOR_WAKE_WORD, LISTENING, TRANSCRIBING,
+  THINKING, SPEAKING, EXECUTING, CANCELLED, ERROR) synced cleanly with UI phase strings
+- Dedicated WakeWordDetector (openWakeWord custom model adapter + improved transcript detector)
+- Pluggable offline STT/TTS adapters via `speech_backends.py` (never uses English-only `.en`
+  Whisper model when Telugu/multilingual mode is selected; Google cloud STT disabled by default!)
+- Immediate barge-in speech cancellation (English, Telugu, Tenglish stop phrases)
 """
 from __future__ import annotations
 
-import asyncio
 import collections
 import os
 import re
@@ -23,10 +27,17 @@ import wave
 from pathlib import Path
 from typing import Any, Callable
 
-from . import automation
-
-WAKE_RE = re.compile(r"(?:^|[\s,.!?])(?:(?:hey|hi|ok|okay)\s+)?mith?raa?(?:[\s,.!?]+|$)", re.IGNORECASE)
-STOP_RE = re.compile(r"\b(?:stop\s+mitra|cancel\s+mitra|mitra\s+aapu|stop\s+listening)\b", re.IGNORECASE)
+from .contracts import CancellationToken, VoiceState
+from .language_engine import is_barge_in_stop, normalize_command_text
+from .speech_backends import (
+    FasterWhisperSTT,
+    IndicConformerSTT,
+    TTSManager,
+    WindowsSapiSTT,
+    cached_whisper_models,
+    select_whisper_model,
+)
+from .wake_word import WakeWordDetector
 
 TARGET_RATE = 16000
 BANDS = 24
@@ -41,9 +52,21 @@ NO_SPEECH_TIMEOUT_SECONDS = 7.0
 FOLLOW_UP_SECONDS = 12.0
 NO_AUDIO_MESSAGE = "No mic audio detected — select another microphone in Settings."
 
+# Map MITRA 7 VoiceState enum to backward-compatible UI phase names
+_FSM_TO_PHASE: dict[VoiceState, str] = {
+    VoiceState.IDLE: "off",
+    VoiceState.LISTENING_FOR_WAKE_WORD: "wakeListening",
+    VoiceState.LISTENING: "recording",
+    VoiceState.TRANSCRIBING: "processing",
+    VoiceState.THINKING: "processing",
+    VoiceState.SPEAKING: "speaking",
+    VoiceState.EXECUTING: "processing",
+    VoiceState.CANCELLED: "off",
+    VoiceState.ERROR: "error",
+}
+
 
 def _check_windows_mic_privacy() -> str | None:
-    """Return 'allow' / 'deny' / None for Windows desktop-app microphone consent."""
     if os.name != "nt":
         return None
     try:
@@ -66,23 +89,7 @@ def _check_windows_mic_privacy() -> str | None:
 
 
 def _cached_whisper_model(preferred: str, language: str) -> str:
-    """Pick the best already-cached faster-whisper model when 'auto' is selected."""
-    if preferred and preferred != "auto":
-        return preferred
-    cache = Path.home() / ".cache" / "huggingface" / "hub"
-    is_telugu = (language or "").lower().startswith("te")
-    order = (
-        ["small", "base", "tiny", "large-v3-turbo", "small.en", "base.en"]
-        if is_telugu
-        else ["base.en", "small.en", "base", "tiny", "small", "large-v3-turbo"]
-    )
-    if cache.exists():
-        names = {p.name.lower() for p in cache.glob("models--*")}
-        for cand in order:
-            token = f"faster-whisper-{cand.lower()}"
-            if any(token in n for n in names):
-                return cand
-    return "tiny"
+    return select_whisper_model(preferred, language, require_multilingual=False)
 
 
 def _resample_to_16k(mono: Any, src_rate: int, np: Any) -> Any:
@@ -118,7 +125,6 @@ def normalize_audio_for_stt(audio: Any, np: Any) -> Any:
     """Peak-normalize quiet microphone audio with clipping guard for accurate Whisper STT."""
     if audio.size == 0:
         return audio
-    # Remove any tiny DC offset before scaling
     centered = (audio - float(np.mean(audio))).astype(np.float32)
     peak = float(np.max(np.abs(centered)))
     if peak <= 0.0004:
@@ -144,18 +150,27 @@ class NativeVoiceEngine:
         self.on_state = on_state
         self.on_level = on_level
 
+        # Adapters
+        self.whisper_stt = FasterWhisperSTT(model_size="auto", language="auto")
+        self.indic_stt = IndicConformerSTT()
+        self.sapi_stt = WindowsSapiSTT()
+        self.tts = TTSManager()
+        self.wake_detector = WakeWordDetector()
+
         # Public state
         self.wake_enabled = False
         self.listening_command = False
         self.ptt_active = False
         self.speaking = False
-        self.phase = "off"  # off | loading | wakeListening | wakeDetected | recording | processing | speaking | error
-        self.permission = "prompt"  # prompt | granted | denied
-        self.preferred_device = "auto"  # "auto" or stringified sounddevice input index
-        self.model_size = "auto"  # auto | tiny | base | base.en | small | small.en | large-v3-turbo
+        self.fsm_state = VoiceState.IDLE
+        self.phase = "off"
+        self.permission = "prompt"
+        self.preferred_device = "auto"
+        self.model_size = "auto"
         self.active_model_name = ""
         self.language = "auto"
-        self.tts_backend = "sapi"  # sapi | edge
+        self.stt_provider = "auto"  # auto | faster-whisper | indic-conformer | windows-sapi
+        self.tts_backend = "sapi"  # sapi | kokoro | indic_parler | edge
         self.live_text = ""
         self.last_transcript = ""
         self.error = ""
@@ -165,14 +180,14 @@ class NativeVoiceEngine:
         self.peak = 0.0
         self.noise_floor = 0.0
         self.vad_threshold = MIN_VAD_THRESHOLD
+        self.sensitivity = 1.0
         self.levels: list[float] = [0.0] * BANDS
         self.device_label = "Default Microphone"
         self.engine_label = "faster-whisper (native offline)"
         self.spoken = True
 
         self._lock = threading.RLock()
-        self._whisper_model: Any = None
-        self._stt_backend = "whisper"  # whisper | speech_recognition | sapi
+        self._stt_backend = "whisper"
         self._stream: Any = None
         self._input_rate = TARGET_RATE
         self._pre_roll: collections.deque[Any] = collections.deque(maxlen=12)
@@ -192,9 +207,20 @@ class NativeVoiceEngine:
         self._last_level_emit = 0.0
         self._session_id = 0
         self._model_lock = threading.Lock()
-        self._watchdog_active = False
+        self._speech_cancel = CancellationToken()
 
-    # Compatibility properties
+    # Backward-compat aliases
+    @property
+    def _whisper_model(self) -> Any:
+        return self.whisper_stt._model
+
+    @_whisper_model.setter
+    def _whisper_model(self, val: Any) -> None:
+        self.whisper_stt._model = val
+        if val is None:
+            self.whisper_stt.active_model_name = ""
+            self.active_model_name = ""
+
     @property
     def enabled(self) -> bool:
         return self.wake_enabled or self.listening_command or self.ptt_active
@@ -207,6 +233,10 @@ class NativeVoiceEngine:
     def issue(self, val: str) -> None:
         self.error = val
 
+    def _set_fsm(self, state: VoiceState, phase_override: str | None = None) -> None:
+        self.fsm_state = state
+        self.phase = phase_override or _FSM_TO_PHASE.get(state, "off")
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             live = self._stream is not None and (self.wake_enabled or self.listening_command or self.ptt_active)
@@ -215,6 +245,7 @@ class NativeVoiceEngine:
                 "wakeEnabled": self.wake_enabled,
                 "micLive": live,
                 "live": live,
+                "voiceState": self.fsm_state.value,
                 "phase": self.phase,
                 "permission": self.permission,
                 "speaking": self.speaking,
@@ -222,8 +253,16 @@ class NativeVoiceEngine:
                 "selectedDevice": self.preferred_device,
                 "modelSize": self.model_size,
                 "activeModel": self.active_model_name,
+                "cachedWhisperModels": cached_whisper_models(),
                 "language": self.language,
+                "sttProvider": self.stt_provider,
+                "sttBackend": self._stt_backend,
                 "ttsBackend": self.tts_backend,
+                "ttsRate": self.tts.rate,
+                "ttsVolume": self.tts.volume,
+                "ttsProviders": self.tts.available_providers(),
+                "wakeWord": self.wake_detector.status(),
+                "sensitivity": self.sensitivity,
                 "liveText": self.live_text,
                 "lastTranscript": self.last_transcript,
                 "error": self.error,
@@ -238,11 +277,9 @@ class NativeVoiceEngine:
                 "levels": [round(x, 3) for x in self.levels],
                 "deviceLabel": self.device_label,
                 "engine": self.engine_label,
-                "sttBackend": self._stt_backend,
             }
 
     def list_input_devices(self) -> list[dict[str, Any]]:
-        """List selectable Windows microphone input devices."""
         items: list[dict[str, Any]] = [
             {
                 "id": "auto",
@@ -265,9 +302,7 @@ class NativeVoiceEngine:
                     continue
                 name = " ".join(str(d.get("name", "")).replace("\r", " ").replace("\n", " ").split())
                 ha = str(hostapis[d["hostapi"]]["name"]) if d.get("hostapi") is not None else ""
-                low = name.lower()
-                # Skip noisy disconnected Bluetooth Hands-Free entries unless explicitly selected
-                if "bthhfenum" in low and str(i) != self.preferred_device:
+                if "bthhfenum" in name.lower() and str(i) != self.preferred_device:
                     continue
                 items.append(
                     {
@@ -285,7 +320,6 @@ class NativeVoiceEngine:
         return items
 
     def set_input_device(self, device_id: str | int | None) -> dict[str, Any]:
-        """Switch preferred microphone input device and reopen stream if currently active."""
         raw = "auto" if device_id is None or str(device_id).strip() == "" else str(device_id).strip()
         if raw != "auto" and not raw.isdigit():
             raw = "auto"
@@ -300,6 +334,40 @@ class NativeVoiceEngine:
             return self.start_listening()
         if was_wake:
             return self.set_wake_enabled(True)
+        self._emit_state()
+        return self.snapshot()
+
+    def set_option(self, key: str, value: Any) -> dict[str, Any]:
+        if key == "model_size" and str(value) in ("auto", "tiny", "base", "base.en", "small", "small.en", "medium", "large-v3-turbo"):
+            self.model_size = str(value)
+            self.whisper_stt.model_size = self.model_size
+            self.whisper_stt.unload()
+            self.active_model_name = ""
+        elif key == "language":
+            self.language = str(value)
+            self.whisper_stt.language = self.language
+        elif key == "stt_provider" and str(value) in ("auto", "faster-whisper", "indic-conformer", "windows-sapi"):
+            self.stt_provider = str(value)
+        elif key == "tts_backend" and str(value) in ("sapi", "kokoro", "indic_parler", "edge"):
+            self.tts_backend = str(value)
+            self.tts.backend = self.tts_backend
+        elif key == "tts_voice":
+            self.tts.voice_name = str(value or "")
+        elif key == "tts_rate":
+            self.tts.rate = max(-5, min(5, int(value)))
+        elif key == "tts_volume":
+            self.tts.volume = max(0, min(100, int(value)))
+        elif key == "allow_online_edge":
+            self.tts.allow_online_edge = str(value) in ("1", "true", "True")
+        elif key == "spoken":
+            self.spoken = str(value) in ("1", "true", "True")
+        elif key == "sensitivity":
+            self.sensitivity = max(0.3, min(2.0, float(value)))
+            self.wake_detector.sensitivity = max(0.1, min(1.0, self.sensitivity * 0.6))
+        elif key == "wake_threshold":
+            self.wake_detector.threshold = max(0.1, min(0.95, float(value)))
+        elif key == "mic_device":
+            return self.set_input_device(str(value))
         self._emit_state()
         return self.snapshot()
 
@@ -327,41 +395,41 @@ class NativeVoiceEngine:
         except Exception:
             pass
 
+    def _require_multilingual(self) -> bool:
+        lang = (self.language or "auto").lower()
+        return lang.startswith("te") or "telugu" in lang or lang == "multilingual"
+
     def _ensure_stt(self) -> str:
-        """Load faster-whisper lazily; fall back gracefully to SpeechRecognition or Windows SAPI."""
-        if self._whisper_model is not None:
-            self._stt_backend = "whisper"
-            return "whisper"
+        """Load selected local STT backend cleanly; NEVER calls Google cloud speech in default local mode."""
+        need_ml = self._require_multilingual()
         with self._model_lock:
-            if self._whisper_model is not None:
-                self._stt_backend = "whisper"
-                return "whisper"
-            try:
-                from faster_whisper import WhisperModel
-
-                chosen = _cached_whisper_model(self.model_size, self.language)
-                self._whisper_model = WhisperModel(chosen, device="cpu", compute_type="int8")
-                self.active_model_name = chosen
-                self._stt_backend = "whisper"
-                self.engine_label = f"faster-whisper ({chosen}, offline CPU)"
-                return "whisper"
-            except Exception as exc:
-                self.active_model_name = ""
+            if self.stt_provider == "indic-conformer" and self.indic_stt.available():
+                self._stt_backend = "indic-conformer"
+                self.engine_label = "AI4Bharat IndicConformer (local)"
+                return "indic-conformer"
+            if self.stt_provider == "windows-sapi" and self.sapi_stt.available():
+                self._stt_backend = "sapi"
+                self.engine_label = "Windows System.Speech (offline)"
+                return "sapi"
+            if self.whisper_stt.available():
                 try:
-                    import speech_recognition  # noqa: F401
-
-                    self._stt_backend = "speech_recognition"
-                    self.engine_label = "SpeechRecognition (fallback)"
-                    return "speech_recognition"
-                except Exception:
-                    if os.name == "nt":
-                        self._stt_backend = "sapi"
-                        self.engine_label = "Windows System.Speech (fallback)"
-                        return "sapi"
-                    raise RuntimeError(f"Speech-to-text unavailable: {exc}") from exc
+                    self.whisper_stt.model_size = self.model_size
+                    self.whisper_stt.language = self.language
+                    self.whisper_stt.load(require_multilingual=need_ml)
+                    self.active_model_name = self.whisper_stt.active_model_name
+                    self._stt_backend = "whisper"
+                    self.engine_label = f"faster-whisper ({self.active_model_name}, {self.whisper_stt.device} {self.whisper_stt.compute_type})"
+                    return "whisper"
+                except Exception as exc:
+                    if not self.sapi_stt.available():
+                        raise RuntimeError(f"Offline STT failed: {exc}") from exc
+            if self.sapi_stt.available():
+                self._stt_backend = "sapi"
+                self.engine_label = "Windows System.Speech (offline fallback)"
+                return "sapi"
+            raise RuntimeError("No local offline speech-to-text backend available.")
 
     def _open_input_stream(self) -> tuple[Any, int, str]:
-        """Probe and open a live Windows input stream delivering non-zero audio frames."""
         import numpy as np
         import sounddevice as sd
 
@@ -377,9 +445,7 @@ class NativeVoiceEngine:
         privacy = _check_windows_mic_privacy()
         if privacy == "deny":
             self.permission = "denied"
-            raise RuntimeError(
-                "Microphone access is disabled in Windows Settings → Privacy & security → Microphone."
-            )
+            raise RuntimeError("Microphone access is disabled in Windows Settings → Privacy & security → Microphone.")
 
         hostapis = sd.query_hostapis()
         default_in_idx = sd.default.device[0] if sd.default.device is not None else -1
@@ -407,7 +473,6 @@ class NativeVoiceEngine:
                     seen_devs.add(key)
                     candidates.append((dev_idx, sr, ch, extra, f"{clean_name} [{ha_name}]"))
 
-        # 0. Explicit user-selected device first
         explicit = False
         if self.preferred_device != "auto" and self.preferred_device.isdigit():
             sel = int(self.preferred_device)
@@ -415,11 +480,9 @@ class NativeVoiceEngine:
                 explicit = True
                 add_device(sel, devices[sel], prefer_16k=False)
 
-        # 1. Default input index directly
         if isinstance(default_in_idx, int) and 0 <= default_in_idx < len(devices):
             add_device(default_in_idx, devices[default_in_idx], prefer_16k=True)
 
-        # 2. Same physical device name across other Windows host APIs (WASAPI, DirectSound, MME, WDM-KS)
         if default_name:
             name_low = default_name.lower()
             for i, d in inputs:
@@ -429,7 +492,6 @@ class NativeVoiceEngine:
                 if dn == name_low or (default_stem and len(default_stem) >= 4 and default_stem in dn):
                     add_device(i, d, prefer_16k=False)
 
-        # 3. Other real hardware microphones (prefer Array / physical mics; skip virtual Voicemeeter / BT HF)
         other_mics = []
         for i, d in inputs:
             dn = str(d.get("name", "")).lower()
@@ -443,23 +505,14 @@ class NativeVoiceEngine:
             add_device(i, d, prefer_16k=False)
 
         last_err: Exception | None = None
-        fallback_stream: tuple[Any, int, str, float] | None = None
-        failed_dev_ids: set[int] = set()
+        fallback_stream: tuple[int, int, int, float, Any, str] | None = None
 
         for dev_idx, sr, ch, extra, label in candidates:
-            if dev_idx in failed_dev_ids and explicit is False and "WDM-KS" not in label:
-                pass
             try:
-                # Quick live probe when auto-selecting so we skip silent/zero-callback devices
                 if explicit and dev_idx == int(self.preferred_device):
                     stream = sd.InputStream(
-                        device=dev_idx,
-                        samplerate=sr,
-                        channels=ch,
-                        dtype="float32",
-                        blocksize=0,
-                        extra_settings=extra,
-                        callback=self._audio_callback,
+                        device=dev_idx, samplerate=sr, channels=ch, dtype="float32",
+                        blocksize=0, extra_settings=extra, callback=self._audio_callback,
                     )
                     stream.start()
                     self.permission = "granted"
@@ -473,13 +526,8 @@ class NativeVoiceEngine:
                     probe_peaks.append(float(np.max(np.abs(indata))))
 
                 pst = sd.InputStream(
-                    device=dev_idx,
-                    samplerate=sr,
-                    channels=ch,
-                    dtype="float32",
-                    blocksize=0,
-                    extra_settings=extra,
-                    callback=_probe_cb,
+                    device=dev_idx, samplerate=sr, channels=ch, dtype="float32",
+                    blocksize=0, extra_settings=extra, callback=_probe_cb,
                 )
                 pst.start()
                 time.sleep(0.28)
@@ -489,35 +537,24 @@ class NativeVoiceEngine:
                 peak_val = max(probe_peaks) if probe_peaks else 0.0
                 if probe_frames["n"] > 0 and peak_val >= 0.0002:
                     stream = sd.InputStream(
-                        device=dev_idx,
-                        samplerate=sr,
-                        channels=ch,
-                        dtype="float32",
-                        blocksize=0,
-                        extra_settings=extra,
-                        callback=self._audio_callback,
+                        device=dev_idx, samplerate=sr, channels=ch, dtype="float32",
+                        blocksize=0, extra_settings=extra, callback=self._audio_callback,
                     )
                     stream.start()
                     self.permission = "granted"
                     return stream, sr, label
 
                 if probe_frames["n"] > 0 and (fallback_stream is None or peak_val > fallback_stream[3]):
-                    fallback_stream = (dev_idx, sr, ch, peak_val, extra, label)  # type: ignore[assignment]
+                    fallback_stream = (dev_idx, sr, ch, peak_val, extra, label)
             except Exception as exc:
                 last_err = exc
-                failed_dev_ids.add(dev_idx)
                 continue
 
         if fallback_stream is not None:
-            dev_idx, sr, ch, _pk, extra, label = fallback_stream  # type: ignore[misc]
+            dev_idx, sr, ch, _pk, extra, label = fallback_stream
             stream = sd.InputStream(
-                device=dev_idx,
-                samplerate=sr,
-                channels=ch,
-                dtype="float32",
-                blocksize=0,
-                extra_settings=extra,
-                callback=self._audio_callback,
+                device=dev_idx, samplerate=sr, channels=ch, dtype="float32",
+                blocksize=0, extra_settings=extra, callback=self._audio_callback,
             )
             stream.start()
             self.permission = "granted"
@@ -525,13 +562,9 @@ class NativeVoiceEngine:
 
         if _check_windows_mic_privacy() == "deny":
             self.permission = "denied"
-            raise RuntimeError(
-                "Microphone access is disabled in Windows Settings → Privacy & security → Microphone."
-            )
+            raise RuntimeError("Microphone access is disabled in Windows Settings → Privacy & security → Microphone.")
         detail = str(last_err) if last_err else "No compatible audio stream found."
-        raise RuntimeError(
-            f"Could not open microphone ({detail}). Select another microphone in Settings → Voice."
-        )
+        raise RuntimeError(f"Could not open microphone ({detail}). Select another microphone in Settings → Voice.")
 
     def _ensure_stream_open(self) -> None:
         with self._lock:
@@ -584,7 +617,7 @@ class NativeVoiceEngine:
                 with self._lock:
                     if sid != self._session_id or not self.listening_command:
                         return
-                    if self.phase != "recording":
+                    if self.fsm_state != VoiceState.LISTENING:
                         continue
                     elapsed = time.monotonic() - self._listen_started_at
                     if elapsed >= NO_SPEECH_TIMEOUT_SECONDS and (not self._in_speech or self._session_peak < SILENT_PEAK_EPS):
@@ -592,7 +625,7 @@ class NativeVoiceEngine:
                         self.notice = NO_AUDIO_MESSAGE
                         self.error = NO_AUDIO_MESSAGE
                         self.live_text = ""
-                        self.phase = "error" if not self.wake_enabled else "wakeListening"
+                        self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD if self.wake_enabled else VoiceState.ERROR)
                         self._reset_buffers()
                         should_timeout = True
                 if should_timeout:
@@ -605,7 +638,6 @@ class NativeVoiceEngine:
 
     # --- Public Control API ---
     def start_listening(self) -> dict[str, Any]:
-        """Single-turn click-to-talk with adaptive VAD and no-audio safety timeout."""
         with self._lock:
             self._session_id += 1
             sid = self._session_id
@@ -617,12 +649,12 @@ class NativeVoiceEngine:
             self._listen_started_at = time.monotonic()
             self._follow_until = time.time() + 18.0
             self._reset_buffers(reset_calib=True)
-            need_boot = self._stream is None or (self._whisper_model is None and self._stt_backend == "whisper")
+            need_boot = self._stream is None or (self.whisper_stt._model is None and self._stt_backend == "whisper")
             if need_boot:
-                self.phase = "loading"
+                self._set_fsm(VoiceState.LISTENING, "loading")
                 self.live_text = "Starting microphone…"
             else:
-                self.phase = "recording"
+                self._set_fsm(VoiceState.LISTENING)
         self._emit_state()
 
         if need_boot:
@@ -635,8 +667,8 @@ class NativeVoiceEngine:
                                 self._close_stream()
                             return
                         self._listen_started_at = time.monotonic()
-                        self.phase = "recording"
-                        self.live_text = "Loading local speech model…" if self._whisper_model is None else ""
+                        self._set_fsm(VoiceState.LISTENING)
+                        self.live_text = "Loading local speech model…" if self.whisper_stt._model is None else ""
                     self._start_watchdog(sid)
                     self._emit_state()
                     self._ensure_stt()
@@ -650,7 +682,7 @@ class NativeVoiceEngine:
                         self.error = str(exc)
                         self.notice = str(exc)
                         self.live_text = ""
-                        self.phase = "error"
+                        self._set_fsm(VoiceState.ERROR)
                     self._emit_state()
 
             threading.Thread(target=boot, daemon=True).start()
@@ -659,7 +691,6 @@ class NativeVoiceEngine:
         return self.snapshot()
 
     def stop_listening(self, submit_if_captured: bool = False) -> dict[str, Any]:
-        """Stop active listening; when click-to-submit is true, transcribe captured audio immediately."""
         with self._lock:
             self._session_id += 1
             was_listening = self.listening_command or self.ptt_active
@@ -678,7 +709,7 @@ class NativeVoiceEngine:
             with self._lock:
                 self.error = NO_AUDIO_MESSAGE
                 self.notice = NO_AUDIO_MESSAGE
-                self.phase = "wakeListening" if self.wake_enabled and self._stream is not None else "error"
+                self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD if self.wake_enabled and self._stream is not None else VoiceState.ERROR)
             if not self.wake_enabled:
                 self._close_stream()
             self._emit_state()
@@ -686,16 +717,15 @@ class NativeVoiceEngine:
 
         with self._lock:
             if self.wake_enabled and self._stream is not None:
-                self.phase = "wakeListening"
+                self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD)
             else:
-                self.phase = "off"
+                self._set_fsm(VoiceState.CANCELLED if was_listening else VoiceState.IDLE)
         if not self.wake_enabled:
             self._close_stream()
         self._emit_state()
         return self.snapshot()
 
     def start_ptt(self) -> dict[str, Any]:
-        """Begin Hold push-to-talk capture (records continuously until stop_ptt)."""
         with self._lock:
             self._session_id += 1
             sid = self._session_id
@@ -707,7 +737,7 @@ class NativeVoiceEngine:
             self._listen_started_at = time.monotonic()
             self._reset_buffers(reset_calib=True)
             need_stream = self._stream is None
-            self.phase = "loading" if need_stream else "recording"
+            self._set_fsm(VoiceState.LISTENING, "loading" if need_stream else "recording")
         self._emit_state()
 
         if need_stream:
@@ -719,7 +749,7 @@ class NativeVoiceEngine:
                             if not self.wake_enabled and not self.listening_command:
                                 self._close_stream()
                             return
-                        self.phase = "recording"
+                        self._set_fsm(VoiceState.LISTENING)
                     self._emit_state()
                     self._ensure_stt()
                 except Exception as exc:
@@ -727,16 +757,15 @@ class NativeVoiceEngine:
                         self.ptt_active = False
                         self.error = str(exc)
                         self.notice = str(exc)
-                        self.phase = "error"
+                        self._set_fsm(VoiceState.ERROR)
                     self._emit_state()
 
             threading.Thread(target=boot, daemon=True).start()
-        elif self._whisper_model is None:
+        elif self.whisper_stt._model is None:
             threading.Thread(target=self._safe_ensure_stt, daemon=True).start()
         return self.snapshot()
 
     def stop_ptt(self) -> dict[str, Any]:
-        """Release Hold push-to-talk and transcribe everything captured."""
         with self._lock:
             was_ptt = self.ptt_active
             self.ptt_active = False
@@ -752,7 +781,10 @@ class NativeVoiceEngine:
                 self._session_id += 1
                 self.error = NO_AUDIO_MESSAGE if chunks else ""
                 self.notice = NO_AUDIO_MESSAGE if chunks else ""
-                self.phase = "wakeListening" if self.wake_enabled and self._stream is not None else ("error" if chunks else "off")
+                if self.wake_enabled and self._stream is not None:
+                    self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD)
+                else:
+                    self._set_fsm(VoiceState.ERROR if chunks else VoiceState.IDLE)
                 self.live_text = ""
             if not self.wake_enabled:
                 self._close_stream()
@@ -760,7 +792,6 @@ class NativeVoiceEngine:
         return self.snapshot()
 
     def set_wake_enabled(self, enabled: bool) -> dict[str, Any]:
-        """Enable or disable background 'Hey Mitra' / 'Mitra' wake listening."""
         want = bool(enabled)
         if not want:
             with self._lock:
@@ -772,7 +803,7 @@ class NativeVoiceEngine:
                 self.error = ""
                 self.notice = ""
                 self._reset_buffers()
-                self.phase = "off"
+                self._set_fsm(VoiceState.IDLE)
             self._close_stream()
             self._emit_state()
             return self.snapshot()
@@ -785,8 +816,8 @@ class NativeVoiceEngine:
             self.notice = ""
             self.live_text = ""
             self._reset_buffers(reset_calib=True)
-            need_boot = self._stream is None or (self._whisper_model is None and self._stt_backend == "whisper")
-            self.phase = "loading" if need_boot else "wakeListening"
+            need_boot = self._stream is None or (self.whisper_stt._model is None and self._stt_backend == "whisper")
+            self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD, "loading" if need_boot else "wakeListening")
         self._emit_state()
 
         if need_boot:
@@ -799,7 +830,7 @@ class NativeVoiceEngine:
                                 self._close_stream()
                             return
                         if not self.listening_command and not self.ptt_active:
-                            self.phase = "wakeListening"
+                            self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD)
                     self._emit_state()
                     self._ensure_stt()
                 except Exception as exc:
@@ -807,17 +838,36 @@ class NativeVoiceEngine:
                         self.wake_enabled = False
                         self.error = str(exc)
                         self.notice = str(exc)
-                        self.phase = "error"
+                        self._set_fsm(VoiceState.ERROR)
                     self._emit_state()
 
             threading.Thread(target=boot, daemon=True).start()
         return self.snapshot()
 
-    # Backward-compatible aliases
+    def emergency_stop(self) -> None:
+        """Immediate speech & listening cancellation (independent of LLM availability)."""
+        self.cancel_speech()
+        self.stop_listening(submit_if_captured=False)
+        with self._lock:
+            self._set_fsm(VoiceState.CANCELLED)
+        self._emit_state()
+
+    def cancel_speech(self) -> None:
+        self._speech_cancel.cancel("Interrupted.")
+        self.tts.cancel()
+        with self._lock:
+            self.speaking = False
+            self._paused_for_tts = False
+
+    def unload_models(self) -> None:
+        self.whisper_stt.unload()
+        self.active_model_name = ""
+
     def start(self) -> None:
         self.set_wake_enabled(True)
 
     def stop(self) -> None:
+        self.cancel_speech()
         self.set_wake_enabled(False)
 
     def trigger_manual(self) -> None:
@@ -829,10 +879,9 @@ class NativeVoiceEngine:
         except Exception as exc:
             with self._lock:
                 self.error = str(exc)
-                self.phase = "error"
+                self._set_fsm(VoiceState.ERROR)
             self._emit_state()
 
-    # --- Audio Callback ---
     def _audio_callback(self, indata: Any, _frames: int, _time_info: Any, _status: Any) -> None:
         if self._paused_for_tts:
             return
@@ -844,9 +893,21 @@ class NativeVoiceEngine:
         chunk_16k = _resample_to_16k(mono, self._input_rate, np)
         dur = chunk_16k.size / float(TARGET_RATE)
 
+        # Optional custom OpenWakeWord neural model frame check
+        if self.wake_enabled and not self.listening_command and not self.ptt_active:
+            if self.wake_detector.check_audio_chunk(chunk_16k):
+                with self._lock:
+                    self.listening_command = True
+                    self._listen_started_at = time.monotonic()
+                    self._follow_until = time.time() + FOLLOW_UP_SECONDS
+                    self._set_fsm(VoiceState.LISTENING, "wakeDetected")
+                self.on_wake()
+                self._start_watchdog(self._session_id)
+                self._emit_state()
+                return
+
         rms = float(np.sqrt(np.mean(chunk_16k * chunk_16k) + 1e-12))
         pk = float(np.max(np.abs(chunk_16k)))
-
         flush_chunks: list[Any] | None = None
         flush_is_cmd = False
 
@@ -856,7 +917,6 @@ class NativeVoiceEngine:
             if pk > self._session_peak:
                 self._session_peak = pk
 
-            # Adaptive noise-floor calibration from the first ~250ms of each session
             if self._calibrating:
                 self._calib_samples.append(rms)
                 self._calib_seconds += dur
@@ -864,11 +924,11 @@ class NativeVoiceEngine:
                     sorted_s = sorted(self._calib_samples)
                     median_noise = sorted_s[len(sorted_s) // 2] if sorted_s else 0.0
                     self.noise_floor = median_noise
-                    self.vad_threshold = max(MIN_VAD_THRESHOLD, median_noise * 2.8)
+                    scale = max(0.55, 1.0 / max(0.5, self.sensitivity))
+                    self.vad_threshold = max(MIN_VAD_THRESHOLD, median_noise * 2.8 * scale)
                     self._calibrating = False
 
-            # Dynamic meter gain so quiet USB/laptop mics still animate crisply
-            meter_gain = min(90.0, max(20.0, 0.42 / max(self.vad_threshold, 0.004)))
+            meter_gain = min(90.0, max(20.0, 0.42 / max(self.vad_threshold, 0.004))) * self.sensitivity
             level = min(1.0, max(0.0, (rms - self.noise_floor * 0.55) * meter_gain))
             spec_gain = min(1.2, max(0.22, meter_gain * 0.015))
             bands = _compute_spectrum_bands(chunk_16k, np, BANDS, gain=spec_gain)
@@ -892,8 +952,7 @@ class NativeVoiceEngine:
                     if len(self._turn_buf) > 220:
                         self._turn_buf = self._turn_buf[-220:]
                 is_cmd = self.listening_command or (time.time() < self._follow_until)
-                thresh = self.vad_threshold
-                if not self._calibrating and rms > thresh:
+                if not self._calibrating and rms > self.vad_threshold:
                     if not self._in_speech:
                         self._in_speech = True
                         self._speech_buf = list(self._pre_roll)
@@ -922,18 +981,16 @@ class NativeVoiceEngine:
                     self._pre_roll.append(chunk_16k)
 
         self._emit_level(cur_level, cur_levels, rms, pk)
-
         if flush_chunks:
             self._dispatch_transcription(flush_chunks, is_command=flush_is_cmd)
 
-    # --- Transcription ---
     def _dispatch_transcription(self, chunks: list[Any], is_command: bool) -> None:
         if self._transcribe_busy:
             return
         total_samples = sum(c.size for c in chunks)
         if total_samples < int(TARGET_RATE * 0.22):
             with self._lock:
-                self.phase = "wakeListening" if self.wake_enabled else "off"
+                self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD if self.wake_enabled else VoiceState.IDLE)
             if not self.wake_enabled:
                 self._close_stream()
             self._emit_state()
@@ -942,7 +999,7 @@ class NativeVoiceEngine:
         with self._lock:
             self._transcribe_busy = True
             if is_command:
-                self.phase = "processing"
+                self._set_fsm(VoiceState.TRANSCRIBING)
                 self.live_text = "Transcribing…"
         if is_command:
             self._emit_state()
@@ -952,15 +1009,14 @@ class NativeVoiceEngine:
                 import numpy as np
 
                 backend = self._ensure_stt()
-                audio = np.concatenate(chunks, axis=0).astype(np.float32)
-                audio = normalize_audio_for_stt(audio, np)
+                audio = normalize_audio_for_stt(np.concatenate(chunks, axis=0).astype(np.float32), np)
                 text = self._transcribe_audio(audio, backend, np)
                 self._handle_transcript(text, is_command)
             except Exception as exc:
                 with self._lock:
                     self.error = str(exc)
                     self.live_text = ""
-                    self.phase = "error" if is_command else ("wakeListening" if self.wake_enabled else "off")
+                    self._set_fsm(VoiceState.ERROR if is_command else (VoiceState.LISTENING_FOR_WAKE_WORD if self.wake_enabled else VoiceState.IDLE))
                 self._emit_state()
             finally:
                 with self._lock:
@@ -968,59 +1024,18 @@ class NativeVoiceEngine:
                 if not self.wake_enabled and not self.listening_command and not self.ptt_active and not self.speaking:
                     self._close_stream()
                     with self._lock:
-                        if self.phase not in ("error",):
-                            self.phase = "off"
+                        if self.fsm_state != VoiceState.ERROR:
+                            self._set_fsm(VoiceState.IDLE)
                     self._emit_state()
 
         threading.Thread(target=work, daemon=True).start()
 
     def _transcribe_audio(self, audio: Any, backend: str, np: Any) -> str:
-        if backend == "whisper" and self._whisper_model is not None:
-            lang_opt = None
-            if self.language and self.language != "auto":
-                if self.active_model_name.endswith(".en"):
-                    lang_opt = "en"
-                else:
-                    lang_opt = self.language.split("-")[0]
-            segments, _ = self._whisper_model.transcribe(
-                audio,
-                language=lang_opt,
-                beam_size=1,
-                vad_filter=True,
-                initial_prompt="MITRA commands: open Notepad, open WhatsApp in Chrome, open YouTube in Edge, Downloads, VS Code, volume.",
-            )
-            return " ".join(seg.text.strip() for seg in segments).strip()
-
-        pcm16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16)
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
-            wav_path = Path(tf.name)
-        try:
-            with wave.open(str(wav_path), "wb") as wf:
-                wf.setnchannels(1)
-                wf.setsampwidth(2)
-                wf.setframerate(TARGET_RATE)
-                wf.writeframes(pcm16.tobytes())
-
-            if backend == "speech_recognition":
-                import speech_recognition as sr
-
-                rec = sr.Recognizer()
-                with sr.AudioFile(str(wav_path)) as src:
-                    data = rec.record(src)
-                return str(rec.recognize_google(data, language="en-IN")).strip()
-
-            ps = (
-                "Add-Type -AssemblyName System.Speech; "
-                "$e = New-Object System.Speech.Recognition.SpeechRecognitionEngine; "
-                "$e.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); "
-                f"$e.SetInputToWaveFile('{automation.ps_quote(wav_path)}'); "
-                "$r = $e.Recognize(); "
-                "if ($r) { Write-Output $r.Text }; $e.Dispose()"
-            )
-            res = automation._run_ps(ps, timeout=20)
-            return res.stdout.strip() if res.returncode == 0 else ""
-        finally:
-            wav_path.unlink(missing_ok=True)
+        if backend == "whisper":
+            return self.whisper_stt.transcribe(audio, require_multilingual=self._require_multilingual())
+        if backend == "indic-conformer":
+            return self.indic_stt.transcribe(audio, language="te")
+        return self.sapi_stt.transcribe(audio, np)
 
     def _handle_transcript(self, text: str, is_command: bool) -> None:
         cleaned = (text or "").strip()
@@ -1028,21 +1043,25 @@ class NativeVoiceEngine:
             with self._lock:
                 self.live_text = ""
                 if is_command:
-                    self.phase = "wakeListening" if self.wake_enabled else "off"
+                    self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD if self.wake_enabled else VoiceState.IDLE)
             self._emit_state()
             return
 
+        # Keep verbatim original transcription; normalized form available separately via language_engine
+        _norm = normalize_command_text(cleaned)
         with self._lock:
-            self.last_transcript = cleaned
+            self.last_transcript = _norm["original"]
             self.live_text = ""
             self.notice = ""
             self.error = ""
 
-        if STOP_RE.search(cleaned):
+        # Barge-in emergency stop across English, Telugu, and Tenglish
+        if is_barge_in_stop(cleaned):
+            self.cancel_speech()
             with self._lock:
                 self.listening_command = False
                 self._follow_until = 0.0
-                self.phase = "wakeListening" if self.wake_enabled else "off"
+                self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD if self.wake_enabled else VoiceState.CANCELLED)
             self.on_stop()
             self._emit_state()
             return
@@ -1050,90 +1069,63 @@ class NativeVoiceEngine:
         if is_command or time.time() < self._follow_until:
             with self._lock:
                 self.listening_command = False
-                self.phase = "wakeListening" if self.wake_enabled else "off"
+                self._set_fsm(VoiceState.EXECUTING if is_command else (VoiceState.LISTENING_FOR_WAKE_WORD if self.wake_enabled else VoiceState.IDLE))
             self.on_command(cleaned)
             self._emit_state()
             return
 
-        if WAKE_RE.search(cleaned):
+        triggered, after = self.wake_detector.check_transcript(cleaned)
+        if triggered:
             with self._lock:
-                self.phase = "wakeDetected"
+                self._set_fsm(VoiceState.LISTENING, "wakeDetected")
             self.on_wake()
             self._emit_state()
-            after = WAKE_RE.sub("", cleaned).strip(" ,.!?")
             if after:
                 with self._lock:
-                    self.phase = "wakeListening" if self.wake_enabled else "off"
+                    self._set_fsm(VoiceState.EXECUTING)
                 self.on_command(after)
             else:
                 with self._lock:
                     self.listening_command = True
                     self._listen_started_at = time.monotonic()
-                    self._follow_until = time.time() + FOLLOW_UP_SECONDS
-                    self.phase = "recording"
+                    self._follow_until = time.time() + self.wake_detector.activation_timeout_seconds
+                    self._set_fsm(VoiceState.LISTENING)
                 self._start_watchdog(self._session_id)
             self._emit_state()
 
-    # --- Echo-Safe Native TTS ---
     def speak(self, text: str, voice_name: str = "") -> None:
         if not self.spoken or not (text or "").strip():
             return
+        self.cancel_speech()
+        token = CancellationToken()
+        self._speech_cancel = token
+        if voice_name:
+            self.tts.voice_name = voice_name
+        self.tts.backend = self.tts_backend
 
         def worker() -> None:
             with self._lock:
                 self.speaking = True
                 self._paused_for_tts = True
                 self._reset_buffers()
-                prev_phase = self.phase
-                self.phase = "speaking"
+                prev_state = self.fsm_state
+                self._set_fsm(VoiceState.SPEAKING)
             self._emit_state()
             try:
-                if self.tts_backend == "edge":
-                    try:
-                        self._speak_edge(text, voice_name or "en-IN-NeerjaNeural")
-                        return
-                    except Exception:
-                        pass
-                automation.speak_sapi(text, voice_name=voice_name, rate=0)
-                time.sleep(min(8.0, max(1.1, len(text) * 0.055)))
+                self.tts.speak_blocking(text, cancel_token=token)
             finally:
-                time.sleep(0.25)
+                time.sleep(0.22)
                 with self._lock:
                     self.speaking = False
                     self._paused_for_tts = False
                     if self.wake_enabled:
-                        self.phase = "wakeListening"
+                        self._set_fsm(VoiceState.LISTENING_FOR_WAKE_WORD)
                     elif self.listening_command or self.ptt_active:
-                        self.phase = "recording"
-                    elif prev_phase == "error":
-                        self.phase = "error"
+                        self._set_fsm(VoiceState.LISTENING)
+                    elif prev_state == VoiceState.ERROR:
+                        self._set_fsm(VoiceState.ERROR)
                     else:
-                        self.phase = "off"
+                        self._set_fsm(VoiceState.IDLE)
                 self._emit_state()
 
         threading.Thread(target=worker, daemon=True).start()
-
-    @staticmethod
-    def _speak_edge(text: str, voice: str) -> None:
-        import edge_tts
-
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tf:
-            mp3_path = Path(tf.name)
-        try:
-            async def _gen() -> None:
-                comm = edge_tts.Communicate(text, voice)
-                await comm.save(str(mp3_path))
-
-            asyncio.run(_gen())
-            ps = (
-                "Add-Type -AssemblyName presentationCore; "
-                "$p = New-Object System.Windows.Media.MediaPlayer; "
-                f"$p.Open([Uri]'{automation.ps_quote(mp3_path)}'); "
-                "$p.Play(); Start-Sleep -Milliseconds 300; "
-                "while ($p.NaturalDuration.HasTimeSpan -eq $false) { Start-Sleep -Milliseconds 100 }; "
-                "$ms = [int]$p.NaturalDuration.TimeSpan.TotalMilliseconds; "
-                "Start-Sleep -Milliseconds ($ms + 200); $p.Close()"
-            )
-            automation._run_ps(ps, timeout=45)
-        finally:
-            mp3_path.unlink(missing_ok=True)

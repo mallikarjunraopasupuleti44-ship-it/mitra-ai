@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .core import clean, matches, words
+from .language_engine import is_barge_in_stop, normalize_command_text
 from .personality import PersonalityEngine
 
 WAKE_PREFIX_RE = re.compile(
@@ -412,10 +413,10 @@ def _parse_whatsapp_workflow(raw_text: str, q: str) -> Intent | None:
         if contact:
             return Intent("whatsAppWorkflow", {"contact": contact, "message": None})
 
-    # Pattern 3: Telugu-English "Sundari ki hi message pettu"
+    # Pattern 3: Telugu-English "Sundari ki hi message pettu / pampinchu" or "Sathvika ki WhatsApp lo Hi message pampinchu"
     m = first_captures(
-        r"^(?:whatsapp\s+lo\s+)?([A-Za-z0-9_ .-]{1,35}?)\s+ki\s+(.+?)\s+"
-        r"(?:ani\s+)?(?:message\s+(?:pettu|pampu|send\s+chey(?:yi)?)|pettu|pampu|send\s+chey(?:yi)?)$",
+        r"^(?:whatsapp\s+lo\s+)?([A-Za-z0-9_ .-]{1,35}?)\s+ki\s+(?:whatsapp\s+lo\s+)?(.+?)\s+"
+        r"(?:ani\s+)?(?:message\s+(?:pettu|pampu|pampinchu|pampandi|send\s+chey(?:yi)?)|pettu|pampu|pampinchu|pampandi|send\s+chey(?:yi)?)$",
         text,
         re.IGNORECASE,
     )
@@ -871,8 +872,56 @@ def parse_single(raw_text: str, store: Any = None, active_topic: str | None = No
 
     if q in ("delete my conversation history", "clear conversation", "clear chat", "new chat", "reset chat"):
         return Intent("clearConversation", {})
+    m_forget = first_captures(r"^forget\s+(?:my\s+|the\s+|that\s+)?(.+)$", text, re.IGNORECASE)
+    if m_forget and not matches(q, r"^forget it$"):
+        return Intent("forgetMemory", {"query": clean(m_forget[0])})
     if "what do you remember" in q or q.startswith("forget ") or "export my memor" in q or matches(q, r"^(show|open|view) memor(y|ies)$"):
         return Intent("openMemories", {})
+
+    # MITRA 7 Instant System Intents: time, battery/CPU/RAM, media playback, show desktop, lock, power, create folder, open previous
+    if matches(q, r"^(what time is it|what s the time|tell me the time|current time|time please|time entha|సమయం ఎంత)$"):
+        return Intent("tellTime", {})
+    if matches(q, r"\b(emails?|gmail|outlook|inbox)\b") and matches(q, r"\b(check|read|search|show|list|find|chupinchu)\b"):
+        return Intent("checkEmails", {"query": text})
+    if matches(q, r"\b(calendar|events|meetings|schedule)\b") and matches(q, r"\b(check|show|list|upcoming|today|what)\b"):
+        return Intent("listCalendar", {})
+    if matches(q, r"\b(github|repos?|repositories)\b") and matches(q, r"\b(list|show|check|my)\b"):
+        return Intent("listGitHubRepos", {})
+    if matches(q, r"\b(battery|cpu|ram|memory usage|disk space|storage|charging)\b") and matches(
+        q, r"\b(percent|percentage|status|usage|show|check|how|tell|what|entha|left|health)\b|ఎంత|చూపించు|చెప్పు"
+    ) or matches(q, r"బ్యాటరీ"):
+        focus = "battery" if ("battery" in q or "బ్యాటరీ" in text) else ("resources" if ("cpu" in q or "ram" in q or "memory" in q) else "all")
+        return Intent("systemStatus", {"focus": focus})
+    if matches(q, r"^(lock (my |the )?(pc|laptop|computer|screen|windows)|pc lock chey|laptop lock chey)$"):
+        return Intent("lockComputer", {})
+    if matches(q, r"^(put (my |the )?(pc|laptop|computer) to sleep|sleep (pc|laptop|computer))$"):
+        return Intent("powerAction", {"action": "sleep"})
+    if matches(q, r"^(restart|reboot) (my |the )?(pc|laptop|computer|windows)$"):
+        return Intent("powerAction", {"action": "restart"})
+    if matches(q, r"^(shut ?down) (my |the )?(pc|laptop|computer|windows)$"):
+        return Intent("powerAction", {"action": "shutdown"})
+    m_cf = first_captures(r"^(?:please\s+)?(?:create|make)\s+(?:a\s+)?(?:new\s+)?folder\s+(?:named|called)\s+([A-Za-z0-9 _\-]+?)(?:\s+in\s+(desktop|documents|downloads))?$", text, re.IGNORECASE)
+    if m_cf:
+        return Intent("createFolder", {"name": clean(m_cf[0]), "parent": (m_cf[1] or "desktop").lower()})
+    if "downloads" in q and ("pdf" in q or "పిడిఎఫ్" in text) and (matches(q, r"\b(find|search|show|list|chupinchu)\b") or "చూపించు" in text):
+        return Intent("searchFiles", {"query": ".pdf", "folderHint": "downloads"})
+    if matches(q, r"^(pause music|pause media|pause playback|resume music|play music|play pause|toggle music|play or pause)$"):
+        return Intent("mediaControl", {"action": "play_pause"})
+    if matches(q, r"^(next song|next track|skip song|skip track)$"):
+        return Intent("mediaControl", {"action": "next"})
+    if matches(q, r"^(previous song|previous track|prev track|last song)$"):
+        return Intent("mediaControl", {"action": "prev"})
+    if matches(q, r"^(show desktop|minimize all|minimize all windows|go to desktop)$"):
+        return Intent("showDesktop", {})
+    if matches(q, r"^(open that again|open it again|reopen that|reopen previous app|open previous app|open the previous app)$"):
+        return Intent("openPrevious", {})
+    if matches(q, r"^(what is this error|explain what i am looking at|explain what is on my screen|explain my screen|which button should i click|what is wrong with this webpage|what is currently running|what is happening here|explain this|నా స్క్రీన్ మీద ఏముందో చెప్పు|ఈ code లో error ఎక్కడ ఉందో explain cheyyi)$") or matches(
+        q, r"\bexplain (?:this|the) error\b"
+    ) or (
+        ("screen" in q or "స్క్రీన్" in text) and matches(q, r"\b(explain|telugu|what|error|looking)\b|ఏముందో|చెప్పు")
+    ):
+        want_te = "telugu" in q or "తెలుగు" in text or "ఏముందో" in text
+        return Intent("explainScreen", {"question": text, "language": "Telugu" if want_te else ""})
 
     # Save project path
     m = first_captures(r"(?:my\s+)?(.+?)\s+project\s+(?:is\s+)?(?:inside|in|at|path\s+is)\s+(.+)$", text, re.IGNORECASE)
@@ -915,14 +964,14 @@ def parse_single(raw_text: str, store: Any = None, active_topic: str | None = No
             return Intent("setPersonality", {"mode": mode})
 
     # Volume
-    if matches(q, r"\bvolume\b") or matches(q, r"^(mute|unmute)( audio| sound| volume)?$"):
+    if matches(q, r"\b(volume|వాల్యూమ్)\b") or matches(q, r"^(mute|unmute)( audio| sound| volume)?$"):
         if matches(q, r"\b(unmute|sound on)\b"):
             return Intent("volume", {"action": "unmute"})
         if matches(q, r"\b(mute|silent|aapu|off)\b"):
             return Intent("volume", {"action": "mute"})
-        if matches(q, r"\b(up|increase|raise|higher|penchu|ekkuva|loud|louder)\b"):
+        if matches(q, r"\b(up|increase|raise|higher|penchu|ekkuva|loud|louder)\b|పెంచు"):
             return Intent("volume", {"action": "up"})
-        if matches(q, r"\b(down|decrease|lower|reduce|tagginchu|takkuva|quieter|soft)\b"):
+        if matches(q, r"\b(down|decrease|lower|reduce|tagginchu|takkuva|quieter|soft)\b|తగ్గించు"):
             return Intent("volume", {"action": "down"})
         m = first_captures(r"(\d{1,3})\s*%?", text)
         if m and int(m[0]) <= 100:
@@ -948,8 +997,8 @@ def parse_single(raw_text: str, store: Any = None, active_topic: str | None = No
     if (matches(q, r"\bscreen\b|స్క్రీన్") and matches(q, r"\b(visible|error|read|explain|see|what|undi|show|chupinchu)\b|చూపి")) or q in ("show the error", "show error"):
         return Intent("readScreen", {})
 
-    # Explicit autonomous task delegation ("research ...", "task: ...", "compare ...")
-    if matches(q, r"^(task |agent |research |investigate |compare |compile |create a report|write a report|make a report|summarize web)"):
+    # Explicit autonomous task delegation ("research ...", "task: ...", "compare ...", "create a python project ...")
+    if matches(q, r"^(task |agent |research |investigate |compare |compile |create a report|write a report|make a report|summarize web|create (?:a |new )?(?:[a-z]+ )?project\b|build (?:a |new )?(?:[a-z]+ )?(?:project|app|application|script|website)\b)"):
         return Intent("assignTask", {"goal": text})
 
     menu = _parse_menu_intent(text, q)
@@ -996,7 +1045,7 @@ def parse_single(raw_text: str, store: Any = None, active_topic: str | None = No
 
     # Standard folders
     for folder in ("downloads", "documents", "desktop", "applications", "home"):
-        if matches(q, rf"^(open|show) (my )?{folder}( folder)?$") or matches(
+        if matches(q, rf"^(open|show) (my |the )?{folder}( folder)?$") or matches(
             q, rf"^{folder}( folder)? (open|show|chupinchu)( chey| cheyyi| cheyi)?$"
         ):
             return Intent("openFolder", {"target": folder})
@@ -1032,12 +1081,15 @@ def parse_intents(
     q = norm["normalizedWords"]
     text = norm["strippedWake"]
 
+    lang_norm = normalize_command_text(text)
+    norm["preservedTokens"] = lang_norm["preservedTokens"]
+    norm["scriptProfile"] = lang_norm["scriptProfile"]
     if not text and norm["original"]:
         return norm, [Intent("wakeGreeting", {})]
     if not q:
         return norm, [Intent("unsupported", {"query": raw})]
 
-    if q in ("stop", "stop mitra", "cancel", "cancel mitra", "stop it", "cancel it", "aapu", "mitra aapu", "cancel chey", "stop chey"):
+    if is_barge_in_stop(text) or q in ("stop", "stop mitra", "cancel", "cancel mitra", "stop it", "cancel it", "aapu", "mitra aapu", "cancel chey", "stop chey"):
         return norm, [Intent("stop", {})]
 
     if awaiting_confirmation:
@@ -1063,7 +1115,7 @@ def parse_intents(
         or matches(q, r"^(?:repu|tomorrow|today)\b.*\breminder (?:set chey|pettu)$")
         or matches(q, r"^(?:when i say|alias|shortcut)\b")
         or matches(q, r"^(?:my )?.+ project (?:is )?(?:inside|in|at|path is)\b")
-        or matches(q, r"^(?:task|agent|research|investigate|compare|compile|create a report|write a report|make a report|summarize web)\b")
+        or matches(q, r"^(?:task|agent|research|investigate|compare|compile|create a report|write a report|make a report|summarize web|create (?:a |new )?(?:[a-z]+ )?project|build (?:a |new )?(?:[a-z]+ )?(?:project|app|application|script|website))\b")
     )
     if not is_atomic:
         compound = _split_compound(text)

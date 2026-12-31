@@ -13,45 +13,48 @@ from pathlib import Path
 from typing import Any
 
 from .. import automation, ollama_client, secrets_store
+from ..contracts import PermissionLevel
 from ..core import MitraProblem
+from ..security_engine import redact_secrets, validate_command, wrap_untrusted_content
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-# Strictly safe read-only PowerShell commands allowed without arbitrary shell execution approval
-_ALLOWLISTED_PREFIXES = (
-    "get-date",
-    "get-uptime",
-    "get-computerinfo",
-    "get-process",
-    "get-service",
-    "get-volume",
-    "get-netipaddress",
-    "ipconfig",
-    "whoami",
-    "hostname",
-    "systeminfo",
-    "git status",
-    "git log",
-    "python --version",
-    "node --version",
-)
-
 
 def is_allowlisted_command(command: str) -> bool:
-    cmd = (command or "").strip()
-    if not cmd or re.search(r"[;|&$`<>]", cmd):
-        return False
-    low = cmd.lower()
-    return any(low == p or low.startswith(p + " ") for p in _ALLOWLISTED_PREFIXES)
+    lvl, _reason, _argv = validate_command(command)
+    return lvl == PermissionLevel.READ_ONLY
 
 
-def run_shell_command(command: str, timeout: int = 25) -> str:
-    """Execute a PowerShell command (caller enforces HIGH risk approval if not allowlisted)."""
+def run_shell_command(command: str, timeout: int = 25, cwd: str | None = None) -> str:
+    """Execute a validated terminal command (no shell=True, no ExecutionPolicy Bypass)."""
     cmd = (command or "").strip()
     if not cmd:
         raise MitraProblem("Empty command.")
+    lvl, reason, argv = validate_command(cmd)
+    if lvl == PermissionLevel.BLOCKED:
+        raise MitraProblem(f"Blocked command: {reason}")
+    if lvl == PermissionLevel.READ_ONLY and argv:
+        # Execute allowlisted native binary directly without spawning PowerShell Bypass
+        exe_low = Path(argv[0]).name.lower()
+        if exe_low in ("git", "git.exe", "python", "python.exe", "python3", "node", "node.exe", "npm", "npm.cmd", "whoami", "whoami.exe", "hostname", "hostname.exe", "ipconfig", "ipconfig.exe", "systeminfo", "systeminfo.exe"):
+            res = subprocess.run(
+                argv,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                creationflags=_NO_WINDOW,
+            )
+            out = redact_secrets(((res.stdout or "") + (res.stderr or "")).strip()[:8000])
+            if res.returncode != 0:
+                raise MitraProblem(f"Exit {res.returncode}\n{out}")
+            return out or "Exit 0 (no output)"
+    # Non-allowlisted commands reach here ONLY after explicit user approval in SafeActionExecutor
     res = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", cmd],
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+        cwd=cwd,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -59,10 +62,27 @@ def run_shell_command(command: str, timeout: int = 25) -> str:
         timeout=timeout,
         creationflags=_NO_WINDOW,
     )
-    out = ((res.stdout or "") + (res.stderr or "")).strip()[:8000]
+    out = redact_secrets(((res.stdout or "") + (res.stderr or "")).strip()[:8000])
     if res.returncode != 0:
         raise MitraProblem(f"Exit {res.returncode}\n{out}")
-    return out or f"Exit 0 (no output)"
+    return out or "Exit 0 (no output)"
+
+
+def show_desktop() -> str:
+    """Toggle Windows Show Desktop safely via Win+D."""
+    if os.name != "nt":
+        raise MitraProblem("Show Desktop requires Windows.")
+    u = ctypes.windll.user32
+    VK_LWIN = 0x5B
+    VK_D = 0x44
+    KEYEVENTF_KEYUP = 0x0002
+    try:
+        u.keybd_event(VK_LWIN, 0, 0, 0)
+        u.keybd_event(VK_D, 0, 0, 0)
+    finally:
+        u.keybd_event(VK_D, 0, KEYEVENTF_KEYUP, 0)
+        u.keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0)
+    return "Toggled Windows Desktop."
 
 
 def set_brightness(level_percent: int) -> str:
@@ -177,6 +197,6 @@ def inspect_screen_vision(question: str = "Describe what is visible on screen an
                     if txt:
                         return f"Vision ({vis_model}):\n{txt}\n\nOCR excerpt:\n{ocr_text[:800]}"
 
-        return f"Screen OCR:\n{ocr_text[:2400]}"
+        return wrap_untrusted_content("screen_ocr", ocr_text, max_chars=2400)
     finally:
         tmp_png.unlink(missing_ok=True)
